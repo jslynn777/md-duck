@@ -50,11 +50,11 @@
 
 beta.10 的历史发布脚本与清单模板位于 `verification/release-beta10-20261119/website/`。当次发布的前置状态是 `current` 指向 `20261119-spaces-guide`；这是历史过程，不能未经修改直接用于后续发布。当时的顺序为：先把 beta.10 的 DMG、EXE、对应源码以及 `MD-Duck-0.1.0-beta.10-SHA256SUMS.txt` 四个版本化文件公开到已有 `downloads/`，完成完整 HTTP 下载、字节与哈希核对。之后再按清单构建 `20261119-beta10`，保留已有全部 `downloads/` 和 `_astro/` 文件的硬链接，校验完成后原子切换。私有输入与回执保存在 `/www/backup/mdduck.com/release-beta10-20261119/`。默认运行脚本仅预检，`--activate` 才切换，`--rollback` 恢复上一网站；不要删除前一版或恢复备份。
 
-### 2026-11-30 入门与联系入口更新（待执行发布计划）
+### 2026-11-30 入门与联系入口更新（已发布并验收）
 
 这次只更新网站，不发布新的桌面版本，安装包仍为 beta.10。内容包括 `#first-read` 三分钟入门、`#save-markdown` 与 `#save-mac` / `#save-windows` 保存指南、约 33 秒真实保存后复核录屏、三种 AI 用途说明、前置下载按钮，以及共享 `#contact` Telegram / GitHub 联系区；中英文同步。
 
-计划将冻结构建产物上传到 `/www/wwwroot/mdduck.com/releases/20261130-onboarding-community`；计划备份与验收回执目录为 `/www/backup/mdduck.com/website-onboarding-20261130/`。本地输入及检查材料放在 `../verification/website-onboarding-20261130/`。这些目录名称是本次发布计划，不能据此宣称已上传或已切换。执行时重新确认 DNS、服务器身份和 `current`；先校验新目录内容、媒体与示例包，再原子切换，保留切换前真实目标作为回滚路径。
+冻结产物对应源码提交 `d38619f8328905b942b280fd3357a3d48df274da`，已发布到 `/www/wwwroot/mdduck.com/releases/20261130-onboarding-community` 并原子切换 `current`；回滚目标保留为 `20261124-spaces-workflow`。私有输入、静态备份和回执保存在 `/www/backup/mdduck.com/website-onboarding-20261130/`，本机亦保存回滚副本。2026-11-30 18:13（上海）公开验收通过：153 个文件的 HTTPS 大小和 SHA-256 与冻结清单一致，14 个历史下载文件 HEAD 正常，两个 beta.10 安装包各 1 KiB Range 正常，www 跳转及中英文 404 正常。全部探针使用 `MD-Duck-Website-QA/20261130`，不当作用户下载。检查材料在 `../verification/website-onboarding-20261130/`。今后发布仍需重新核对 DNS、服务器身份与实际 `current`。
 
 保留现有全部版本化安装包、源码、校验清单和旧哈希 `_astro/` 资源。复制或硬链接后的公开下载文件必须可供 Nginx 读取；历史上 `0600` 文件导致过 403，所以预检应同时核对文件大小、SHA-256 和读取权限。不要为本次静态内容更新改动 DNS、Nginx、证书、用户文章或程序数据。
 
