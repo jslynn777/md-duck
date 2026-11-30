@@ -2,6 +2,7 @@
 import '../styles/global.css';
 import { release } from '../data/release';
 import { alternatePath, localizePath, type Locale } from '../i18n';
+import CommunityContact from '../components/CommunityContact.astro';
 interface Props { title?: string; description?: string; noindex?: boolean; lang?: Locale }
 const { lang = 'zh', title: pageTitle, description: pageDescription, noindex = false } = Astro.props;
 const zh = lang === 'zh';
@@ -45,10 +46,10 @@ const other = alternatePath(path);
       <div class="header-controls"><nav aria-label={zh ? '主导航' : 'Main navigation'}>
         <a href={guide} aria-current={path === guide ? 'page' : undefined}>{zh ? '使用指南' : 'Guide'}</a>
         <a class="nav-download" href={download} aria-current={path === download ? 'page' : undefined}>{zh ? '下载' : 'Download'}</a>
-        {release.repositoryUrl && <a href={release.repositoryUrl} target="_blank" rel="noopener noreferrer">GitHub</a>}
+        <a href={noindex ? `${home}#contact` : '#contact'}>{zh ? '交流' : 'Contact'}</a>
       </nav><a class="language-switch" href={other} lang={zh ? 'en' : 'zh-CN'} hreflang={zh ? 'en' : 'zh-CN'} aria-label={zh ? 'Switch to English' : '切换到中文'}>{zh ? 'English' : '中文'}</a></div>
     </div></header>
-    <main id="main"><slot /></main>
-    <footer class="site-footer wrap"><div class="footer-about"><a class="brand" href={home}><img src="/images/duck.png" width="28" height="28" alt="" /><span>MD Duck</span></a><p>{zh ? '免费开源的本地 Markdown 阅读与审阅工具。' : 'A free, open-source home for reading and reviewing Markdown.'}</p></div><nav aria-label={zh ? '页脚导航' : 'Footer navigation'}><a href={guide}>{zh ? '使用指南' : 'User guide'}</a><a href={`${guide}#privacy`}>{zh ? '数据与隐私' : 'Data & privacy'}</a><a href={`${download}#source`}>{zh ? '开源与发布' : 'Source & releases'}</a></nav><span class="footer-domain">mdduck.com</span></footer>
+    <main id="main"><slot />{!noindex && <CommunityContact lang={lang} />}</main>
+    <footer class="site-footer wrap"><div class="footer-about"><a class="brand" href={home}><img src="/images/duck.png" width="28" height="28" alt="" /><span>MD Duck</span></a><p>{zh ? '免费开源的本地 Markdown 阅读与审阅工具。' : 'A free, open-source home for reading and reviewing Markdown.'}</p></div><nav aria-label={zh ? '页脚导航' : 'Footer navigation'}><a href={guide}>{zh ? '使用指南' : 'User guide'}</a><a href={`${guide}#privacy`}>{zh ? '数据与隐私' : 'Data & privacy'}</a><a href={`${download}#source`}>{zh ? '开源与发布' : 'Source & releases'}</a><a href={noindex ? `${home}#contact` : '#contact'}>{zh ? '交流与反馈' : 'Community & feedback'}</a>{release.repositoryUrl && <a href={release.repositoryUrl} target="_blank" rel="noopener noreferrer">GitHub</a>}</nav><span class="footer-domain">mdduck.com</span></footer>
   </body>
 </html>

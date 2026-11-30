@@ -16,6 +16,12 @@
 6. HTML 和非哈希文件（图片、示例 ZIP）不设置永久缓存；`/_astro/` 中带内容哈希的文件可长期缓存。
 7. 示例 ZIP 和安装包返回正确的文件类型。安装包可放在独立的 `downloads/` 目录，版本化文件名在上传后不覆盖；支持完整下载并核对 SHA-256。对较大文件检查 HTTP Range 响应，便于中断后继续下载。
 
+## 当前目标核对（2026-11-30 的只读检查）
+
+不要把旧发布记录中的服务器 IP 当作当前目标。每次发布前重新查询 `mdduck.com` 的 DNS，使用已有可信 SSH 主机记录连接，并对比服务器首页与公开 HTTPS 首页的字节和哈希。2026-11-30 的只读核实结果：A 记录为 `212.23.197.175`，`root@212.23.197.175` 的现有 BatchMode 认证可用；旧记录中的 `45.94.40.14` 已不是本次核实到的主站目标。不要为了重试而关闭主机身份检查或替换已有钥匙。
+
+本次核对时，`/www/wwwroot/mdduck.com/current` 指向 `/www/wwwroot/mdduck.com/releases/20261124-spaces-workflow`，公开首页与该目录 `index.html` 的 SHA-256 相同，`downloads/` 中保留 14 个文件。主配置为 `/www/server/panel/vhost/nginx/mdduck.com.conf`，主站访问日志为 `/www/wwwlogs/mdduck.com.log`。迁移后的主站及 www HTTP-01 ACME 目录为 `/var/www/acme`；当前 www 配置使用 `/etc/letsencrypt/live/mdduck.com/fullchain.pem`，与主站共用证书，已不是原来的独立 www 证书配置。旧证书、续期任务和路径说明属于历史记录，操作前须读取当前机器的实际配置。核对证据位于 `../verification/website-onboarding-20261130/server-target-verification.json`。这些是检查时的状态，不代表后续发布已完成。
+
 ## 发布与回滚
 
 先上传到新的版本目录，验证完整后再切换站点根目录或 `current` 链接。保留上一份产物用于回滚。不要在没有备份的情况下覆盖现有网站或修改其他站点配置。
@@ -24,13 +30,13 @@
 
 ### www 跳转与证书续期
 
-`www` 使用独立配置 `/www/server/panel/vhost/nginx/mdduck-www-redirect.conf`，对应仓库中的 `server/www-redirect.conf`。主站的配置、证书及 `current` 发布目录无需改动。不要在其他站点配置中重复添加 `server_name www.mdduck.com`；如以后迁移到面板管理，先合并这份独立配置。
+`www` 的跳转配置位于 `/www/server/panel/vhost/nginx/mdduck-www-redirect.conf`。仓库中的 `server/www-redirect.conf` 记录的是 2026-11-20 配置，不应直接覆盖迁移后的实机文件：2026-11-30 读取到的配置使用 `/var/www/acme`，并引用主站证书 `/etc/letsencrypt/live/mdduck.com/fullchain.pem`。本次静态网站发布不需要修改这些配置。不要在其他站点配置中重复添加 `server_name www.mdduck.com`；如以后合并到面板管理，应先核对当前配置和证书。
 
-`www` 的 Let's Encrypt 证书由 Certbot 管理，位于 `/etc/letsencrypt/live/www.mdduck.com/`，验证方式为 HTTP-01，webroot 固定为 `/www/wwwroot/mdduck.com`。保留 `/.well-known/acme-challenge/` 的 HTTP 文件访问，不要把验证文件写进会轮换的 `current` 目录。
+2026-11-20 的历史部署使用 Certbot 管理 `www` 证书，证书目录为 `/etc/letsencrypt/live/www.mdduck.com/`，HTTP-01 webroot 当时是 `/www/wwwroot/mdduck.com`。2026-11-30 已核实迁移后 Nginx 的 ACME root 为 `/var/www/acme`，不能继续把旧 webroot 当作固定值。先读取当前证书、续期配置及验证目录，再执行维护；保留 `/.well-known/acme-challenge/` 的 HTTP 文件访问，不要把验证文件写进会轮换的 `current` 目录。
 
-服务器已有的 `certbot.timer` 自动检查续期；此证书的 deploy hook 为 `/usr/local/sbin/mdduck-www-cert-reload`，源码是 `server/renew-www-certificate.sh`。它只处理 `www.mdduck.com` 的证书，先检查 Nginx 配置再平滑重载。不要新增重复的续期 cron，也不要把私钥提交到仓库或放进公开目录。
+2026-11-20 的原服务器使用 `certbot.timer` 自动检查续期；当时独立 www 证书的 deploy hook 为 `/usr/local/sbin/mdduck-www-cert-reload`，源码是 `server/renew-www-certificate.sh`。该历史脚本仅处理 `www.mdduck.com` 证书，先检查 Nginx 配置再平滑重载；它不代表新服务器当前使用的续期链路。新服务器的 timer、hook 与证书续期配置须另行读取确认，不在本次静态发布验证范围。不要新增重复续期任务，也不要把私钥提交到仓库或放进公开目录。
 
-维护后可用 `certbot renew --cert-name www.mdduck.com --dry-run --run-deploy-hooks --no-random-sleep-on-renew --non-interactive` 验证续期及重载。配置备份和本次回执保存在服务器的 `/www/backup/mdduck.com/www-redirect-20261120/`，本地验收记录位于 `verification/www-redirect-20261120/`。
+原服务器曾用 `certbot renew --cert-name www.mdduck.com --dry-run --run-deploy-hooks --no-random-sleep-on-renew --non-interactive` 验证独立 www 证书续期；不要把这个历史命令直接作为迁移后共用证书的验证命令。今后维护应使用实机确认过的证书名称、webroot 和 hook。2026-11-20 配置备份与回执的历史路径为 `/www/backup/mdduck.com/www-redirect-20261120/`，本地验收记录位于 `verification/www-redirect-20261120/`；不能据此假定旧备份、timer 或 hook 已迁入新服务器。
 
 ### 发布目录清理与故障恢复
 
@@ -42,7 +48,17 @@
 
 上传顺序：先把已经验收的安装包与同版本对应源码/朗读构建材料上传到版本目录，读取公开 HTTPS 下载 URL 并核对字节和哈希；然后填写 `src/data/release.ts` 的两条 `artifacts` 和 `sourceUrl`，将状态设为 `published`，重新构建并验证网站。两条安装包记录分别使用 `kind: 'mac-dmg'` 与 `kind: 'windows-setup'`，文件名须包含同一版本号和平台名；源码归档文件名为 `MD-Duck-{version}-Corresponding-Source.tar.gz`。源码归档在开源区域显示普通下载链接，准备状态不显示占位链接。不要公开 Portable 测试包，也不要在同一个版本 URL 下替换二进制。最后切换网站版本目录并保留回滚版本。
 
-beta.10 的本地发布脚本与清单模板位于 `verification/release-beta10-20261119/website/`。执行前确认 `current` 仍指向 `20261119-spaces-guide`；先把 beta.10 的 DMG、EXE、对应源码以及 `MD-Duck-0.1.0-beta.10-SHA256SUMS.txt` 四个版本化文件公开到已有 `downloads/`，完成完整 HTTP 下载、字节与哈希核对。之后再按清单构建 `20261119-beta10`，保留已有全部 `downloads/` 和 `_astro/` 文件的硬链接，校验完成后原子切换。私有输入与回执保存在 `/www/backup/mdduck.com/release-beta10-20261119/`。默认运行脚本仅预检，`--activate` 才切换，`--rollback` 恢复上一网站；不要删除前一版或恢复备份。
+beta.10 的历史发布脚本与清单模板位于 `verification/release-beta10-20261119/website/`。当次发布的前置状态是 `current` 指向 `20261119-spaces-guide`；这是历史过程，不能未经修改直接用于后续发布。当时的顺序为：先把 beta.10 的 DMG、EXE、对应源码以及 `MD-Duck-0.1.0-beta.10-SHA256SUMS.txt` 四个版本化文件公开到已有 `downloads/`，完成完整 HTTP 下载、字节与哈希核对。之后再按清单构建 `20261119-beta10`，保留已有全部 `downloads/` 和 `_astro/` 文件的硬链接，校验完成后原子切换。私有输入与回执保存在 `/www/backup/mdduck.com/release-beta10-20261119/`。默认运行脚本仅预检，`--activate` 才切换，`--rollback` 恢复上一网站；不要删除前一版或恢复备份。
+
+### 2026-11-30 入门与联系入口更新（待执行发布计划）
+
+这次只更新网站，不发布新的桌面版本，安装包仍为 beta.10。内容包括 `#first-read` 三分钟入门、`#save-markdown` 与 `#save-mac` / `#save-windows` 保存指南、约 33 秒真实保存后复核录屏、三种 AI 用途说明、前置下载按钮，以及共享 `#contact` Telegram / GitHub 联系区；中英文同步。
+
+计划将冻结构建产物上传到 `/www/wwwroot/mdduck.com/releases/20261130-onboarding-community`；计划备份与验收回执目录为 `/www/backup/mdduck.com/website-onboarding-20261130/`。本地输入及检查材料放在 `../verification/website-onboarding-20261130/`。这些目录名称是本次发布计划，不能据此宣称已上传或已切换。执行时重新确认 DNS、服务器身份和 `current`；先校验新目录内容、媒体与示例包，再原子切换，保留切换前真实目标作为回滚路径。
+
+保留现有全部版本化安装包、源码、校验清单和旧哈希 `_astro/` 资源。复制或硬链接后的公开下载文件必须可供 Nginx 读取；历史上 `0600` 文件导致过 403，所以预检应同时核对文件大小、SHA-256 和读取权限。不要为本次静态内容更新改动 DNS、Nginx、证书、用户文章或程序数据。
+
+发布后特别检查中英文 `#first-read`、`#save-markdown`、`#choose-ai`、`#contact` 锚点，确认入门 ZIP 打开目录为 `md-duck-starter`，进阶 workflow ZIP 才打开 `library/`。两条 `md-duck-save-review-{zh,en}.mp4`、字幕、文字稿和海报均应可访问；录屏说明须保留真实范围，不宣称拍到了编辑器保存对话框、AI 执行或 Windows 桌面。联系链接读取 `src/data/community.ts`，核实公开 Telegram 群身份和 GitHub 问题页，不公开个人手机号、登录令牌或私聊资料。本次没有加入下载统计脚本或桌面遥测。
 
 ## 上线后验证
 

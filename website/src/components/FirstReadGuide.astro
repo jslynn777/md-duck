@@ -1,0 +1,60 @@
+---
+import { localizePath, type Locale } from '../i18n';
+interface Props { lang: Locale }
+const { lang } = Astro.props;
+const en = lang === 'en';
+---
+<section class="first-read" id="first-read" aria-labelledby="first-read-title">
+  <p class="eyebrow">{en ? 'Start here · about 3 minutes after installation' : '第一次使用 · 安装后约 3 分钟'}</p>
+  <h2 id="first-read-title">{en ? 'Open one article. Leave one note.' : '打开一篇文章，留下一条批注。'}</h2>
+  <p>{en ? 'Start with our practice files. Reading and annotations work without an MD Duck account, an AI key or Codex. You can bring your own articles later.' : '先用这份练习文章熟悉界面。阅读和批注不需要 MD Duck 账号、AI 密钥或 Codex，之后再换成自己的文章。'}</p>
+  <div class="first-read-actions">
+    <a class="button button-dark" href="/examples/md-duck-starter.zip" download>{en ? 'Download the beginner example' : '下载入门练习文章'}</a>
+    <a class="text-link" href={localizePath('/download/', lang)}>{en ? 'Get MD Duck first' : '还没安装？先下载 MD Duck'}</a>
+  </div>
+  <ol class="first-read-steps">
+    <li>
+      <h3>{en ? 'Install and open MD Duck' : '安装并打开 MD Duck'}</h3>
+      <p>{en ? 'Mac: open the DMG, drag MD Duck into Applications, eject the disk image and open the app from Applications. Windows: run the x64 installer, finish the setup and open MD Duck from Start.' : 'Mac：打开 DMG，把 MD Duck 拖进「应用程序」，推出磁盘映像，再从「应用程序」打开。Windows：运行 x64 安装包，按向导完成后从开始菜单打开。'}</p>
+      <p class="first-read-help"><a href="#install">{en ? 'Mac installation and first-open help' : 'Mac 安装与首次打开帮助'}</a><a href="#install-windows">{en ? 'Windows installation help' : 'Windows 安装帮助'}</a></p>
+    </li>
+    <li>
+      <h3>{en ? 'Unzip the practice folder' : '解压练习文件夹'}</h3>
+      <p>{en ? 'Mac: double-click the downloaded ZIP in Finder. Windows: right-click the ZIP in File Explorer and choose Extract All. Find the folder named ' : 'Mac：在 Finder 中双击下载的 ZIP。Windows：在文件资源管理器中右键 ZIP，选择「全部解压缩」。找到名为 '}<code>md-duck-starter</code>{en ? '. It contains 01-a-slower-morning and 02-a-good-question. Do not open the ZIP itself.' : ' 的文件夹，里面有 01-a-slower-morning 和 02-a-good-question。不要直接打开压缩包。'}</p>
+    </li>
+    <li>
+      <h3>{en ? 'Open that folder in MD Duck' : '用 MD Duck 打开这个文件夹'}</h3>
+      <p>{en ? 'Choose File → Open Folder (Mac: ⌘ O; Windows: Ctrl O) and select ' : '选择「文件 → 打开文件夹」（Mac：⌘ O；Windows：Ctrl O），选中 '}<code>md-duck-starter</code>{en ? ' itself. If you already have a space open, use its name at the top right → Add folder…. In the sidebar, open “A slower morning” under 01-a-slower-morning.' : ' 本身。如果已经打开了空间，也可以从右上角空间名称选择「添加文件夹…」。在左侧展开 01-a-slower-morning，打开《A slower morning》。'}</p>
+      <p class="first-read-result">{en ? 'You should now see the article in the reader. This folder is your first space; adding it does not make another copy.' : '看到正文，就打开成功了。这个文件夹也是你的第一个空间；添加空间不会再复制文章。'}</p>
+    </li>
+    <li>
+      <h3>{en ? 'Read a passage and save a note' : '读一段，保存一条批注'}</h3>
+      <p>{en ? 'Choose English or Side by side in the reading toolbar. Select “not far away”, choose Note, and write “Please make the distance more specific.” Save the note with ⌘ Enter on Mac or Ctrl Enter on Windows. Open Notes in the toolbar to see it beside the quote.' : '在阅读工具栏选择「英文」或「对照」。选中 not far away，点「批注」，写下「请把距离写得更具体」。Mac 按 ⌘ Enter、Windows 按 Ctrl Enter 保存，再打开顶栏「批注」，就能看到引用和意见。'}</p>
+      <p class="first-read-result">{en ? 'That is a complete first read. The note stays with the article; you can stop here and return later.' : '第一轮阅读就完成了。意见已经跟着文章保存，可以先停在这里，以后接着读。'}</p>
+    </li>
+  </ol>
+  <p class="first-read-next">{en ? 'Ready to revise? ' : '接下来想让 AI 修改？'}<a href="#save-markdown">{en ? 'See how to save a chat reply back to the article.' : '先看怎样把聊天里的改稿保存回文章。'}</a></p>
+</section>
+
+<style>
+  .first-read { scroll-margin-top: 28px; padding-bottom: 14px; }
+  .first-read > h2 { margin-top: 12px; padding-top: 0; border-top: 0; }
+  .first-read > p { font-size: 16px; }
+  .first-read-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 14px 24px; margin: 24px 0 30px; }
+  .first-read-actions :global(.button) { color: var(--white); text-decoration: none; font-size: 16px; }
+  .first-read-steps { padding-left: 1.4em; }
+  .first-read-steps > li { padding: 18px 0 22px 10px; border-top: 1px solid var(--line); }
+  .first-read-steps > li::marker { color: var(--accent); font-weight: 600; }
+  .first-read-steps h3 { margin: 0 0 9px; font: 600 23px/1.5 var(--serif); }
+  .first-read-steps p { margin: 10px 0; font-size: 16px; line-height: 1.9; }
+  .first-read-help { display: flex; flex-wrap: wrap; gap: 9px 24px; }
+  .first-read-steps .first-read-help { font-size: 14px; }
+  .first-read-steps .first-read-result { border-left: 2px solid var(--accent); padding-left: 14px; font-size: 15px; }
+  .first-read .first-read-next { border-top: 1px solid var(--line); padding-top: 20px; font-size: 15px; }
+  @media(max-width:640px) {
+    .first-read-steps { padding-left: 1.15em; }
+    .first-read-steps > li { padding-left: 4px; }
+    .first-read-steps h3 { font-size: 21px; }
+    .first-read-actions { align-items: flex-start; flex-direction: column; }
+  }
+</style>

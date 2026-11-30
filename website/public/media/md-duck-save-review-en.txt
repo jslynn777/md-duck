@@ -1,0 +1,7 @@
+Continuous capture of the actual Mac beta.10 reader, without audio. Uses an isolated profile and the md-duck-starter practice library. A script performs an external file save; no AI call or Codex task is submitted. The real file watcher refreshes the source and translation; actual button clicks open comparisons and mark the revision as viewed. Captions sit outside the captured application. The ten-minute detail is supplied fiction for this exercise, not a fact for AI to guess. This clip does not show a text-editor save dialog; follow the Mac / Windows saving instructions on the page.
+
+00:00:00.000 Open the original first to establish a review baseline.
+00:00:05.001 Save back to the original files. MD Duck refreshes and flags the changes.
+00:00:12.443 Choose View changes. Compare the source with the last confirmed version.
+00:00:19.982 Check the next change: review the translation as well.
+00:00:26.632 After review, choose Mark as viewed. This does not approve publication.

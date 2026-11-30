@@ -1,0 +1,27 @@
+---
+import type { Locale } from '../i18n';
+import { community } from '../data/community';
+interface Props { lang: Locale }
+const { lang } = Astro.props;
+const en = lang === 'en';
+---
+<section class="community-contact wrap" id="contact" aria-labelledby="contact-title">
+  <div class="community-copy">
+    <p class="eyebrow">{en ? 'Community & feedback' : '交流与反馈'}</p>
+    <h2 id="contact-title">{en ? 'A question? Come say hello.' : '有问题，来聊聊。'}</h2>
+    <p>{en ? 'Share how you use MD Duck, ask for help, or suggest an improvement in our Telegram community. Chinese and English are both welcome.' : '在 Telegram 用户交流群分享你的用法，交流遇到的问题，或告诉我们哪里还可以更顺手。中文、英文都可以。'}</p>
+  </div>
+  <div class="community-actions">
+    <a class="button button-dark" href={community.telegramUrl} target="_blank" rel="noopener noreferrer" data-community-link>{en ? 'Join the Telegram group' : '加入 Telegram 交流群'}</a>
+    <a class="text-link" href={community.issuesUrl} target="_blank" rel="noopener noreferrer">{en ? 'Report an issue on GitHub' : '在 GitHub 反馈问题'}</a>
+    <p>{en ? 'For a bug report, include your app version, Mac or Windows version, and the steps that led to the problem. Remove private article content and API keys from screenshots.' : '反馈故障时，请附程序版本、Mac 或 Windows 版本和操作步骤；截图中请隐去私人文章与 API 密钥。'}</p>
+  </div>
+</section>
+<style>
+  .community-contact { border-top: 1px solid var(--line); padding-block: 56px; display: grid; grid-template-columns: 1.25fr 1fr; gap: 64px; }
+  .community-copy h2 { font-size: clamp(28px, 3vw, 40px); margin-block: 14px 18px; }
+  .community-copy > p:last-child { max-width: 560px; font-size: 16px; color: var(--muted); }
+  .community-actions { align-self: center; display: flex; flex-direction: column; align-items: flex-start; gap: 18px; }
+  .community-actions > p { max-width: 470px; font-size: 14px; line-height: 1.8; color: var(--muted); }
+  @media (max-width: 760px) { .community-contact { grid-template-columns: 1fr; gap: 28px; padding-block: 38px; } }
+</style>

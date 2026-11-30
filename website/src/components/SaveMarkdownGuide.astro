@@ -1,0 +1,86 @@
+---
+import type { Locale } from '../i18n';
+interface Props { lang: Locale }
+const { lang } = Astro.props;
+const en = lang === 'en';
+---
+<section class="save-markdown" id="save-markdown" aria-labelledby="save-markdown-title">
+  <p class="eyebrow">{en ? 'Using an AI chat? Start with the original file.' : '常用聊天 AI 的用法 · 直接修改原文件'}</p>
+  <h2 id="save-markdown-title">{en ? 'Save the reply. See the change.' : '把聊天里的改稿，保存回原文章。'}</h2>
+  <p>{en ? 'MD Duck reads what is saved on your computer. Copying a path to a chat does not give the AI access to that file. If your AI only replies in chat, follow these steps; an AI with file access can save to the same location itself.' : 'MD Duck 读取的是电脑上已经保存的文件。把路径发进聊天框，不会让 AI 自动拥有文件权限。只能在聊天里回复的 AI，按下面做；有文件权限的 AI 可以自己保存到原位置。'}</p>
+  <ol class="save-preparation">
+    <li>{en ? 'Open the practice article in MD Duck once before changing it, so the reader has a version to compare.' : '修改前，先在 MD Duck 打开一次练习文章，让阅读器有一个可比较的起点。'}</li>
+    <li>{en ? 'Give your AI the original content and your request. Ask it to return the complete revised article.md, preserve the existing block markers, and return article.zh.md separately if the translation changes too. Do not invent missing facts.' : '把原文和修改要求交给 AI，请它返回完整的 article.md，保留已有段落标记；需要同步译文时，再单独返回 article.zh.md。缺少的信息不要编造。'}</li>
+    <li>{en ? 'Copy only the Markdown content for one file: include its title and existing markers, but leave out the AI’s explanation and the opening/closing code-fence lines. If the reply is only a replacement paragraph, replace just that paragraph rather than the whole file.' : '一次只复制一个文件的 Markdown 正文，包含标题和原有标记，不复制 AI 的解释，也不复制代码块首尾的三个反引号。若 AI 只给了一段替换内容，就只替换对应段落，不要覆盖整篇。'}</li>
+  </ol>
+  <p class="save-path">{en ? 'For this practice, edit the existing file:' : '这次练习，编辑已经存在的文件：'}<code>md-duck-starter/01-a-slower-morning/article.md</code></p>
+  <div class="save-platforms">
+    <details id="save-mac" data-save-platform>
+      <summary>{en ? 'Mac · save with TextEdit' : 'Mac · 用「文本编辑」保存'}</summary>
+      <ol>
+        <li>{en ? 'In Finder, open md-duck-starter → 01-a-slower-morning. Right-click article.md → Open With → TextEdit. If TextEdit is not listed, choose Other… and select it from Applications.' : '在 Finder 打开 md-duck-starter → 01-a-slower-morning。右键 article.md，选择「打开方式 → 文本编辑」；列表里没有时，选「其他…」，从应用程序中选择「文本编辑」。'}</li>
+        <li>{en ? 'Use plain text. In TextEdit’s Format menu, choose Make Plain Text if available. If the menu instead offers Make Rich Text, the file is already plain text. Keep the Markdown symbols and block markers as text.' : '使用纯文本格式。「文本编辑」的「格式」菜单如果提供「制作纯文本」，先选择它；如果显示「制作带格式文本」，说明现在已经是纯文本。Markdown 符号和段落标记应保留为文字。'}</li>
+        <li>{en ? 'For a complete-file reply, press ⌘ A, then ⌘ V to replace the contents. Press ⌘ S to save the same article.md. Do not use Save As to create a second .txt or .rtf file.' : 'AI 返回完整文件时，按 ⌘ A 全选，再按 ⌘ V 粘贴替换，按 ⌘ S 保存到同一个 article.md。不要另存成第二份 .txt 或 .rtf 文件。'}</li>
+        <li>{en ? 'If the translation was revised, repeat for article.zh.md with its own content. Return to MD Duck and review the saved changes.' : '译文也有修改时，用对应中文内容对 article.zh.md 重复一次。然后回到 MD Duck，检查刚保存的修改。'}</li>
+      </ol>
+    </details>
+    <details id="save-windows" data-save-platform>
+      <summary>{en ? 'Windows · save with Notepad' : 'Windows · 用「记事本」保存'}</summary>
+      <ol>
+        <li>{en ? 'In File Explorer, open md-duck-starter → 01-a-slower-morning. Right-click article.md → Open with → Notepad. Alternatively, open Notepad, press Ctrl O, choose All files, and select article.md.' : '在文件资源管理器打开 md-duck-starter → 01-a-slower-morning。右键 article.md，选择「打开方式 → 记事本」。也可以先打开记事本，按 Ctrl O，把文件类型切到「所有文件」，再选 article.md。'}</li>
+        <li>{en ? 'For a complete-file reply, press Ctrl A, then Ctrl V to replace the contents. Press Ctrl S to save the same file. Keep the filename article.md and its UTF-8 encoding.' : 'AI 返回完整文件时，按 Ctrl A 全选，再按 Ctrl V 粘贴替换，按 Ctrl S 保存原文件。保留 article.md 文件名及 UTF-8 编码。'}</li>
+        <li>{en ? 'Do not create article.md.txt. Turn on file name extensions in File Explorer to check the real name. Editing the existing practice file with Ctrl S avoids the usual Save As extension problem.' : '不要保存成 article.md.txt。在文件资源管理器中开启「文件扩展名」，检查真实后缀。直接编辑练习里的原文件并按 Ctrl S，可以避免「另存为」时多出 .txt 的常见问题。'}</li>
+        <li>{en ? 'If the translation was revised, repeat for article.zh.md with its own content. Return to MD Duck and review the saved changes.' : '译文也有修改时，用对应中文内容对 article.zh.md 重复一次。然后回到 MD Duck，检查刚保存的修改。'}</li>
+      </ol>
+    </details>
+  </div>
+  <div class="save-check">
+    <h3>{en ? 'Back in MD Duck' : '回到 MD Duck 后'}</h3>
+    <p>{en ? 'Choose Updated in the sidebar, open the article and select View changes. After checking the text and translation, choose Mark as viewed. Saving, reviewing and publishing are separate actions.' : '在侧栏点「有改动」，打开文章，再点「查看改动」。核对正文和译文后，点「标为已查看」。保存、看过和发布，是三件不同的事。'}</p>
+    <p>{en ? 'No update appears? Check that you saved a real change to the file in the current space, not another copy in Downloads. The first read establishes the starting version; it cannot reconstruct edits made before that.' : '没有出现更新？确认内容确实改过、已经保存到当前空间里的原文件，而不是「下载」里的另一份副本。第一次阅读只建立起点，无法追溯之前的改动。'}</p>
+  </div>
+  <figure class="save-recording">
+    <video controls playsinline preload="none" width="1440" height="1000" poster={`/images/onboarding/save-review-${lang}.png`} aria-label={en ? 'Actual recording: saved changes, comparison and marking viewed' : '真实录屏：保存改动、前后对照和标为已查看'} data-onboarding-video>
+      <source src={`/media/md-duck-save-review-${lang}.mp4`} type="video/mp4" />
+      <track kind="captions" src={`/media/md-duck-save-review-${lang}.vtt`} srclang={en ? 'en' : 'zh'} label={en ? 'English' : '中文'} />
+      <a href={`/media/md-duck-save-review-${lang}.mp4`}>{en ? 'Download the recording' : '下载操作录屏'}</a>
+    </video>
+    <figcaption>{en ? 'About 33 seconds, silent. Actual Mac beta.10 recording: a demo script saves a prepared practice revision, then the reader compares it and marks it viewed. The ten-minute walk is a supplied fictional detail. Windows uses the same file workflow; this does not show an editor’s save dialog or an AI task running.' : '约 33 秒，无声字幕。真实 Mac beta.10 录屏：演示脚本保存预先准备的练习改稿，再实际查看差异、标为已查看。「十分钟」是虚构练习给定的信息。Windows 沿用相同文件流程；此片没有演示编辑器保存对话框或 AI 执行任务。'}</figcaption>
+    <a class="text-link" href={`/media/md-duck-save-review-${lang}.txt`}>{en ? 'Read the recording transcript' : '查看录屏文字稿'}</a>
+  </figure>
+  <details class="save-new-file">
+    <summary>{en ? 'Writing a new article from scratch' : '如果要从零保存一篇新文章'}</summary>
+    <p>{en ? 'The easiest start is to create an article folder in MD Duck and use Batch create articles with a single title. It creates an article.md containing the title; open that file in your text editor and replace its contents as above. A translation is optional.' : '最省事的办法是先在 MD Duck 的文章库新建一个文件夹，再用「批量新建文章」填一个标题。程序会生成含标题的 article.md；用纯文本编辑器打开它，按上面的步骤替换内容即可。译文是可选的。'}</p>
+    <p>{en ? 'If you create a file in an editor instead, choose plain text and UTF-8, save it inside your article folder with the .md extension, and check the actual filename. Keep each article’s images and optional translation with it.' : '也可以在编辑器中新建纯文本，使用 UTF-8 编码，以 .md 为后缀保存到文章文件夹，再检查真实文件名。图片和可选译文与文章放在一起。'}</p>
+  </details>
+</section>
+
+<style>
+  .save-markdown { scroll-margin-top: 28px; padding-block: 20px; }
+  .save-markdown > h2 { margin-top: 12px; }
+  .save-markdown p, .save-markdown li { font-size: 16px; line-height: 1.9; }
+  .save-preparation li { margin-block: 15px; }
+  .save-path { padding: 16px 18px; background: var(--wash); }
+  .save-path code { display: block; background: transparent; padding: 7px 0 0; font-size: 14px; overflow-wrap: anywhere; }
+  .save-platforms { border-top: 1px solid var(--line); margin-block: 24px; }
+  .save-platforms details { border-bottom: 1px solid var(--line); scroll-margin-top: 28px; }
+  .save-platforms summary { padding: 20px 0; font-size: 18px; font-weight: 600; cursor: pointer; }
+  .save-platforms details[open] summary { color: var(--accent); }
+  .save-platforms ol { margin-top: 0; padding-bottom: 14px; }
+  .save-platforms li { margin-block: 15px; }
+  .save-check { border-left: 2px solid var(--accent); padding-left: 20px; margin-block: 25px; }
+  .save-check h3 { margin-top: 0; }
+  .save-new-file summary { cursor: pointer; color: var(--accent); padding: 9px 0; font-size: 16px; }
+  .save-recording { margin-block: 28px; }
+  .save-recording video { display: block; width: 100%; height: auto; object-fit: contain; background: var(--wash); border: 1px solid var(--line); }
+  .save-recording figcaption { margin-top: 12px; font-size: 14px; line-height: 1.8; color: var(--muted); }
+  .save-recording > a { margin-top: 12px; }
+</style>
+<script>
+  const revealSavePlatform = () => {
+    const target = document.getElementById(location.hash.slice(1));
+    if (target instanceof HTMLDetailsElement && target.hasAttribute('data-save-platform')) target.open = true;
+  };
+  revealSavePlatform();
+  window.addEventListener('hashchange', revealSavePlatform);
+</script>

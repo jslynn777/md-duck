@@ -11,7 +11,7 @@ const en = lang === 'en';
     <h2 id="spaces">{en ? 'A space for each local folder' : '一个本地文件夹，一个空间'}</h2>
     <PreviewNotice lang={lang} guideLink={false} />
     <p>{en ? 'A space is an entry point to an existing folder, not another copy of your articles. Keep everyday drafts, a series and bilingual reviews in separate folders when that helps. For a few related articles, one space with series subfolders is enough.' : '空间是已有文件夹的入口，不会再复制一份文章。日常草稿、一个系列、双语审阅可以分开放；几篇相关的文章，也可以只用一个空间，在里面按系列建子文件夹。'}</p>
-    <p><a class="text-link" href="/examples/md-duck-spaces.zip" download>{en ? 'Download the three-space example' : '下载三分类空间示例'}</a></p>
+    <p><a class="text-link" href="/examples/md-duck-spaces.zip" download>{en ? 'Optional exercise: download three spaces' : '进阶练习：下载三分类空间示例'}</a></p>
     <p>{en ? 'Extract the ZIP. Add Daily Drafts, Series Guides and Bilingual Review separately, then give them names that make sense to you in Manage spaces. Leave the outer folder unregistered so the spaces do not overlap.' : '解压后，把 Daily Drafts、Series Guides、Bilingual Review 分别添加为空间，再在「管理空间」里取名为日常草稿、系列指南、双语审阅。外层目录不用重复添加，避免空间互相重叠。'}</p>
     <ol class="space-guide-step">
       <li><strong>{en ? 'Add a folder.' : '添加文件夹。'}</strong> {en ? 'Click the space name at the top right, choose “Add folder…” and select an existing local article folder. Use independent folders: a folder and its parent cannot be registered as overlapping spaces.' : '点击右上角的空间名称，选择「添加文件夹…」，选中已有的本地文章目录。空间使用彼此独立的目录，不要把同一个目录及其上级重复添加为空间。'}</li>
@@ -31,28 +31,24 @@ const en = lang === 'en';
     </details>
   </section>
   <section class="guide-ai-choice" aria-labelledby="choose-ai">
-    <p class="eyebrow">{en ? 'Choose the way you already work' : '选你顺手的方式'}</p>
-    <h2 id="choose-ai">{en ? 'Two ways to ask for a change' : '两种方式，把修改要求交给 AI'}</h2>
-    <p>{en ? 'Both return to the same local article for your review. You can use either route without changing how your files are organized.' : '两条路最后都回到同一份本地文章，由你审阅。换一种 AI 用法，不需要重新整理文章。'}</p>
-    <div class="guide-ai-routes">
-      <div>
-        <h3>{en ? 'Keep your usual AI' : '继续用你熟悉的 AI'}</h3>
-        <p>{en ? 'Copy the space instructions, passage or screenshot into your existing AI conversation. An AI with file access saves the revision; with a chat-only tool, you provide the source and save its answer.' : '把空间说明、原文或截图粘贴到原来的 AI 对话。有文件权限的 AI 保存改稿；只能聊天的工具，由你提供原文并保存返回内容。'}</p>
-        <p class="guide-ai-account">{en ? 'Uses your existing AI tool. No reader API key required.' : '沿用你已有的 AI 工具，不需要阅读器 API 密钥。'}</p>
-        <a href="#ai-location">{en ? 'Copy the right location' : '怎样复制准确的位置'}</a>
-      </div>
-      <div>
-        <h3>{en ? 'Start a local Codex task' : '在空间里启动 Codex'}</h3>
-        <p>{en ? 'Check the working folder and current article, then submit a request. The panel shows this task’s status and any approval requests. Stop or take over when needed, then review the saved changes.' : '核对工作目录和当前文章后提交要求。面板显示这项任务的状态与审批，需要时停止或接管，再检查已经保存的改动。'}</p>
-        <p class="guide-ai-account">{en ? 'Optional. Requires Codex CLI, your login and available usage.' : '可选功能，需要本机 Codex CLI、你的登录与可用额度。'}</p>
-        <a href="#codex-tasks">{en ? 'Start and manage a task' : '怎样开始和管理任务'}</a>
-      </div>
-    </div>
-    <p class="guide-ai-footnote">{en ? 'The reader’s AI service setting is separate: it powers explanations and translation. It is not needed for these external writing workflows and does not sign you in to Codex.' : '设置中的「AI 服务」另用于词义解释和翻译，与这两条写作路径分开配置，也不能代替 Codex 登录。'}</p>
+    <p class="eyebrow">{en ? 'Choose only what you need' : '用到哪一种，再准备哪一种'}</p>
+    <h2 id="choose-ai">{en ? 'Three AI options, for different jobs' : '三种 AI 用途，不必一起配置'}</h2>
+    <p>{en ? 'Reading, annotations and existing translations work without any of these. To revise an article, start with the AI you already use. Codex tasks and in-reader explanations are optional.' : '阅读、批注和已有译文对照不需要下面任何一项。想改文章，先用你已经熟悉的 AI；本地任务和阅读器里的 AI 解释都按需选择。'}</p>
+    <table class="guide-ai-options">
+      <caption class="sr-only">{en ? 'AI purposes, requirements and next steps' : 'AI 用途、准备条件与下一步'}</caption>
+      <thead><tr><th scope="col">{en ? 'What you want to do' : '你想做什么'}</th><th scope="col">{en ? 'How it works · what you need' : '怎么用 · 要准备什么'}</th></tr></thead>
+      <tbody>
+        <tr><th scope="row">{en ? 'Write or revise in your usual AI chat' : '用常用 AI 聊天写稿、改稿'}</th><td><p>{en ? 'Send the passage or screenshot to your existing AI. With chat-only tools, save the full reply back to the original file yourself. An AI with local file access can save it directly.' : '把原文或截图发进已有的 AI 对话。只能聊天的工具，由你把完整回复保存回原文件；有本地文件权限的 AI 可以直接保存。'}</p><p class="guide-ai-account">{en ? 'Your existing AI account. No MD Duck API key or Codex installation.' : '沿用你的 AI 账号，不需要填写 MD Duck API 密钥，也不需要安装 Codex。'}</p><a href="#save-markdown">{en ? 'Save a chat reply to your file' : '看怎样保存回本地'}</a></td></tr>
+        <tr><th scope="row">{en ? 'Run a local Codex writing task' : '在空间里运行 Codex 写作任务'}</th><td><p>{en ? 'Use Give to AI to submit a task for this folder. Review approvals and task progress in the panel, then check the saved changes.' : '从「交给 AI」提交针对当前目录的任务，在面板查看审批和执行状态，再检查已保存的修改。'}</p><p class="guide-ai-account">{en ? 'Optional. Install and sign in to Codex CLI on this computer; it uses your Codex allowance.' : '可选：本机安装并登录 Codex CLI，使用你的 Codex 额度。'}</p><a href="#codex-tasks">{en ? 'Start and manage a local task' : '看怎样开始和管理任务'}</a></td></tr>
+        <tr><th scope="row">{en ? 'Explain a word or generate a translation' : '阅读时解释单词、生成译文'}</th><td><p>{en ? 'Connect a supported service in Settings → AI service when you want these in-reader features.' : '需要阅读器内的这些功能时，再到「设置 → AI 服务」连接支持的服务。'}</p><p class="guide-ai-account">{en ? 'Optional. Your provider API connection and usage allowance; separate from a chat subscription or Codex login.' : '可选：使用服务商 API 连接及额度，与聊天会员、Codex 登录分别配置。'}</p><a href="#ai-setup">{en ? 'Connect an AI service' : '看怎样连接 AI 服务'}</a></td></tr>
+      </tbody>
+    </table>
+    <p class="guide-ai-footnote">{en ? 'The two writing routes return to the same local article for your review. Switching AI tools does not require reorganizing your files.' : '前两种写作方式最后都回到同一份本地文章，由你审阅。换一种 AI，不需要重新整理文件。'}</p>
   </section>
   <section aria-labelledby="ai-location">
     <h2 id="ai-location">{en ? 'Give any AI a precise article location' : '让任意 AI 找到正确文章'}</h2>
     <p>{en ? 'Enter the target space and open the article. Select Give to AI → Instructions for other AI, then copy the result into your AI conversation. It names this computer’s space ID, absolute folder, current article’s relative path and a return link. You can use this copy option even without local Codex.' : '先进入目标空间并打开文章，再点「交给 AI」→「其他 AI 的空间说明」，把说明复制进 AI 对话。里面有本机空间标识、绝对目录、当前文章相对路径和返回链接。没有安装 Codex，也可以使用这份说明。'}</p>
+    <p class="notice">{en ? 'If the panel says Codex is not installed, your usual AI route is still available. Look at the bottom of that panel for Instructions for other AI. Copying it does not connect an account or grant file access.' : '面板提示未安装 Codex，也不影响你用原来的 AI。在面板底部找到「其他 AI 的空间说明」即可。复制说明不会连接账号，也不会授予文件权限。'}</p>
     <p>{en ? 'Add a focused request: “Expand the sampling checklist in this article. Keep existing block markers, update the companion translation, and leave unrelated files alone.” An AI with local file access can save the revision; a chat-only AI should return the filename and complete content for you to save.' : '再补充具体要求，例如「补全这篇文章的打样清单，保留段落标记，同步修改对应译文，其他文件不动」。有本地文件权限的 AI 可以直接保存；只能聊天的 AI 应返回文件名和完整内容，由你保存。'}</p>
     <SpaceScreenshot lang={lang} capture="handoff" />
     <p>{en ? 'Keep the existing file rules: article.md with an optional article.zh.md in the same folder, local images in assets/ with relative paths, and stable block markers. Leave .review/, .mdduck/, annotations and app settings untouched. After saving, ask the AI to report the actual paths it changed and return you to the article for review.' : '继续沿用文件规则：同目录的 article.md 与可选 article.zh.md，assets/ 中的本地图片和相对路径，已有段落标记保持稳定。不改 .review/、.mdduck/、批注或应用设置。保存后让 AI 报告实际修改的路径，再回到文章复核。'}</p>
@@ -84,17 +80,18 @@ const en = lang === 'en';
 <style>
   .guide-ai-choice { margin-block: 52px; }
   .guide-ai-choice > h2 { margin-top: 12px; }
-  .guide-ai-routes { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); margin-block: 25px 18px; border-block: 1px solid var(--line); }
-  .guide-ai-routes > div { min-width: 0; padding: 24px 25px 25px 0; }
-  .guide-ai-routes > div + div { border-left: 1px solid var(--line); padding-left: 25px; padding-right: 0; }
-  .guide-ai-routes h3 { margin: 0 0 13px; font: 600 23px/1.5 var(--serif); }
-  .guide-ai-routes p { font-size: 16px; line-height: 1.9; margin: 12px 0; }
-  .guide-ai-routes .guide-ai-account { font-size: 14px; color: var(--muted); }
-  .guide-ai-routes a { font-size: 15px; text-underline-offset: 4px; }
+  .guide-ai-options { table-layout: fixed; font-size: 16px; }
+  .guide-ai-options th, .guide-ai-options td { padding: 20px 15px; }
+  .guide-ai-options th:first-child { width: 29%; }
+  .guide-ai-options tbody th { font: 600 20px/1.6 var(--serif); background: transparent; }
+  .guide-ai-options p { font-size: 16px; line-height: 1.9; margin: 0 0 12px; }
+  .guide-ai-options .guide-ai-account { font-size: 14px; color: var(--muted); }
+  .guide-ai-options a { font-size: 15px; text-underline-offset: 4px; }
   .guide-ai-footnote { font-size: 14px; line-height: 1.9; color: var(--muted); }
   @media(max-width:640px) {
-    .guide-ai-routes { display: block; }
-    .guide-ai-routes > div, .guide-ai-routes > div + div { padding: 22px 0; border-left: 0; }
-    .guide-ai-routes > div + div { border-top: 1px solid var(--line); }
+    .guide-ai-options th, .guide-ai-options td { padding: 16px 9px; }
+    .guide-ai-options th:first-child { width: 32%; }
+    .guide-ai-options tbody th { font-size: 18px; }
+    .guide-ai-options thead th { font-size: 14px; }
   }
 </style>

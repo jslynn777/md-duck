@@ -1,0 +1,62 @@
+/* Keep the installer choice ahead of release details and optional AI setup. */
+.download-heading { padding-block: 38px 26px; }
+.download-heading h1 { margin-block: 12px 16px; }
+.download-heading > p:last-child { max-width: 850px; }
+.download-release { padding-block: 24px 32px; }
+.download-release .release-topline, .download-release .status-label { font-size: 14px; }
+.download-artifacts { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 48px; margin-top: 16px; }
+.download-artifacts > li { min-width: 0; padding-block: 22px 0; }
+.download-artifacts h3 { font-size: 26px; margin-bottom: 8px; }
+.download-artifacts li p { font-size: 14px; }
+.download-artifacts .artifact-requirement { margin-bottom: 17px; }
+.download-artifacts .button { min-height: 48px; min-width: 210px; font-size: 16px; }
+.download-artifacts .artifact-details { margin-top: 12px; }
+.download-artifacts .artifact-notice { max-width: 470px; margin-top: 13px; line-height: 1.75; }
+.download-artifacts summary { width: fit-content; font-size: 14px; margin-top: 12px; }
+.download-platform-note { color: var(--muted); font-size: 14px; margin-top: 24px; }
+.download-first-read { display: grid; grid-template-columns: 1fr 1fr; gap: 60px; border-block: 1px solid var(--line); padding-block: 34px; }
+.download-first-read h2, .download-version-notes h2 { font-size: 30px; margin-top: 10px; }
+.download-first-read p:not(.eyebrow) { max-width: 500px; margin-top: 16px; }
+.download-first-read .download-actions { margin-top: 20px; }
+.download-first-steps { list-style: decimal; margin: 0; padding-left: 26px; }
+.download-first-steps li { padding-left: 8px; }
+.download-first-steps li + li { margin-top: 17px; }
+.download-first-steps li::marker { color: var(--accent); }
+.download-first-steps strong, .download-first-steps span { display: block; }
+.download-first-steps span { margin-top: 3px; color: var(--muted); font-size: 15px; }
+.download-first-steps code { font-size: .92em; overflow-wrap: anywhere; }
+.download-details-layout { padding-block: 42px 56px; }
+.download-version-notes { min-width: 0; }
+.download-version-notes > p:not(.eyebrow) { font-size: 16px; line-height: 1.85; margin-top: 20px; }
+.download-version-notes > .text-link { margin-top: 16px; }
+.download-version-notes .preview-notice { margin-top: 24px; }
+.download-version-notes .download-backup-note { border-top: 1px solid var(--line); padding-top: 20px; font-size: 14px; color: var(--muted); }
+.download-details-layout .release-progress li p { font-size: 15px; }
+@media (max-width: 800px) {
+  .download-artifacts { gap: 28px; }
+  .download-first-read { gap: 32px; }
+}
+@media (max-width: 620px) {
+  .download-heading { padding-block: 24px 20px; }
+  .download-heading h1 { font-size: 30px; margin-block: 10px 13px; }
+  .download-heading > p:last-child { font-size: 16px; line-height: 1.7; }
+  .download-release { padding-block: 19px 26px; }
+  .download-artifacts { grid-template-columns: 1fr; gap: 24px; margin-top: 13px; }
+  .download-artifacts > li { display: grid; grid-template-columns: minmax(0, 1fr) auto; column-gap: 12px; padding-top: 20px; }
+  .download-artifacts h3 { grid-column: 1; font-size: 22px; margin: 0; align-self: center; }
+  .download-artifacts .button { grid-column: 2; grid-row: 1 / 3; align-self: start; padding-inline: 14px; min-width: 0; font-size: 14px; }
+  .download-artifacts .artifact-requirement { grid-column: 1; font-size: 13px; margin: 5px 0 0; line-height: 1.65; }
+  .download-artifacts .artifact-details, .download-artifacts .artifact-notice, .download-artifacts details { grid-column: 1 / -1; }
+  .download-artifacts .artifact-details { margin-top: 10px; }
+  .download-artifacts .artifact-notice { margin-top: 7px; }
+  .download-artifacts summary { margin-top: 7px; }
+  .download-platform-note { margin-top: 20px; }
+  .download-first-read { grid-template-columns: 1fr; gap: 24px; padding-block: 28px; }
+  .download-first-read h2, .download-version-notes h2 { font-size: 26px; }
+  .download-details-layout { padding-block: 30px 40px; }
+  .download-first-read .download-actions { gap: 13px 22px; }
+}
+@media (max-width: 360px) {
+  .download-artifacts .button { padding-inline: 10px; font-size: 13px; }
+  .download-artifacts h3 { font-size: 20px; }
+}

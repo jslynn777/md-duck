@@ -24,8 +24,8 @@ const steps = en ? [
 <section class="editorial-walkthrough" id="features" aria-labelledby="home-workflow-title" data-home-walkthrough data-lang={lang}>
   <div class="editorial-walkthrough-heading">
     <p class="editorial-folio" aria-hidden="true">02</p>
-    <h2 id="home-workflow-title">{en ? <><span>One article.</span>{' '}<span>A complete review.</span></> : <><span>从一篇文章，</span><span>走到放心发布。</span></>}</h2>
-    <p>{en ? 'Start with a local space. Give AI a clear task, then check its work yourself. Reading needs no account or API key; a local Codex task is optional.' : '从本地空间开始，把要求说清楚，再亲自检查 AI 改好的内容。阅读无需账号或 API 密钥；Codex 本地任务按需使用。'}</p>
+    <h2 id="home-workflow-title">{en ? <><span>One article.</span>{' '}<span>A complete review.</span></> : <><span>从一篇文章，</span><span>完成一轮审阅。</span></>}</h2>
+    <p>{en ? 'Once you have tried reading, follow a complete revision with your usual AI. Keep the files local and review what changed. Publish only if you need to.' : '熟悉阅读后，再用常用 AI 走一轮修改：文件留在本地，改过的内容亲自复核。有发布需求时，再交给自己的发布工具。'}</p>
   </div>
   <div class="editorial-lesson">
     <nav class="editorial-steps" aria-label={en ? 'Review workflow' : '审阅步骤'}>
@@ -35,6 +35,8 @@ const steps = en ? [
       {steps.map((step, index) => <section class="editorial-lesson-panel" id={`home-step-${index}`} data-home-panel aria-labelledby={`home-step-title-${index}`}>
         <h3 id={`home-step-title-${index}`}>{step.title}</h3>
         <p>{step.text}</p>
+        {index === 0 && <p><a class="text-link" href={`${guide}#first-read`}>{en ? 'New here? Start with the 3-minute reading guide.' : '第一次使用？先按 3 分钟指南读一篇。'}</a></p>}
+        {index === 3 && <p><a class="text-link" href={`${guide}#save-markdown`}>{en ? 'How to save an AI reply back to your article' : 'AI 只返回文字，怎样保存回原文章？'}</a></p>}
         {index === 0 ? <div class="editorial-file-example" aria-label={en ? 'Example article folder' : '文章目录示例'}>
           <p>library/01-clearer-product-inquiry/</p><ul><li><code>article.md</code><span>{en ? 'English' : '英文'}</span></li><li><code>article.zh.md</code><span>{en ? 'Chinese · optional' : '中文 · 可选'}</span></li></ul>
         </div> : index === 1 || index === 3 ? <figure class="editorial-note-example"><a href={index === 1 ? capture('selection') : capture('change-review')} target="_blank" rel="noopener"><img src={index === 1 ? capture('selection') : capture('change-review')} width="1440" height="940" loading="lazy" alt={index === 1 ? (en ? 'The vague passage selected in the actual MD Duck reader.' : '在真实 MD Duck 阅读器中选中还不够具体的原段落。') : (en ? 'MD Duck comparing the revised sample article with its last confirmed version.' : 'MD Duck 将演示文章的改动与上次确认版本对照。')} /></a><figcaption>{en ? 'Mac beta.10 capture · click to enlarge' : 'Mac beta.10 实际截图 · 点击放大'}</figcaption></figure> : index === 2 ? <div class="editorial-lesson-excerpt"><p class="editorial-excerpt-label">{en ? 'After the space instructions, add the passage and this request' : '附上空间说明和原段后，可以这样说'}</p><blockquote>{en ? '“This is too vague. Explain which product, size, quantity, delivery city and required date to include. Use placeholders for unknown facts. Update both local language files without changing the block IDs.”' : '“这一段太笼统。请说明要写清产品、规格、数量、收货城市和期望日期，未知信息用占位符，不要编造。更新本地中英文文件，保留段落标记。”'}</blockquote><a class="text-link" href={`${guide}#ai-workflow`}>{en ? 'Copy the full revision prompt' : '复制完整的修改提示词'}</a><p class="editorial-task-choice"><a href={`${guide}#ai-location`}>{en ? 'Use any AI' : '使用常用 AI'}</a><span aria-hidden="true"> · </span><a href={`${guide}#codex-tasks`}>{en ? 'Use a local Codex task' : '使用 Codex 本地任务'}</a></p></div> : <div class="editorial-review-list"><p>{en ? 'A clear handoff to your publishing AI' : '交给发布 AI 前，确认这三件事'}</p><ol><li>{en ? 'Which approved local article should it use?' : '以哪份确认好的本地文章为准？'}</li><li>{en ? 'Which backend and page will it publish to?' : '发布到哪个后台、哪个页面？'}</li><li>{en ? 'Have you approved the final content and kept a local copy?' : '最终内容是否确认，本地文件是否保留？'}</li></ol><a class="text-link" href={`${guide}#prompt-publishing`}>{en ? 'Get the publishing handoff prompt' : '获取发布交接提示词'}</a></div>}
@@ -51,7 +53,7 @@ const steps = en ? [
         <details class="editorial-prompt-details" data-home-prompt-details><summary>{en ? 'Read the full prompt' : '查看完整提示词'}</summary><label class="sr-only" for="home-authoring-prompt">{en ? 'MD Duck authoring prompt' : 'MD Duck 写作提示词'}</label><textarea id="home-authoring-prompt" readonly spellcheck="false" rows="8" data-home-prompt>{getAuthoringPrompt(lang)}</textarea></details>
         <button class="button button-light editorial-copy-prompt" type="button" data-home-copy hidden>{en ? 'Copy writing rules' : '复制写作规则'}</button><p class="editorial-copy-status" role="status" aria-live="polite" data-home-copy-status></p>
       </div>
-      <a class="editorial-starter-link" href="/examples/md-duck-workflow.zip" download>{en ? 'Download this example' : '下载这套演示文件'}</a><p class="editorial-starter-note">{en ? 'A local article library, before-and-after text, a revision request and a publishing handoff.' : '包含本地文章库、修改前后原稿、修改要求和发布交接示例。'}</p>
+      <a class="editorial-starter-link" href="/examples/md-duck-workflow.zip" download>{en ? 'Advanced: revision example' : '进阶：下载修改流程示例'}</a><p class="editorial-starter-note">{en ? 'For this five-step workflow: a library folder, before-and-after text, a revision request and a publishing handoff.' : '用于这套五步流程：含 library 文章库、修改前后原稿、修改要求和发布交接示例。'}</p>
       <a class="text-link editorial-full-guide" href={guide}>{en ? 'Read the complete guide' : '阅读完整使用指南'}</a>
     </aside>
   </div>

@@ -19,14 +19,14 @@ The screenshots retain the macOS capture indicator visible at the top left. It b
 ## Brand and downloadable sample
 
 - `public/images/duck.png` is the existing project brand asset from `../assets/logo-mark.png`.
-- `public/examples/a-slower-morning.zip` contains only `article.md` and `article.zh.md`, an original English essay and its Chinese translation. This downloadable sample is different from the Christmas Ribbon article in the current screenshots.
+- `public/examples/a-slower-morning.zip` contains only `article.md` and `article.zh.md`, an original English essay and its Chinese translation. This older two-file sample remains available at its original URL. The recommended first-read package is now `md-duck-starter.zip`; current product-inquiry captures and onboarding recordings are described in the dated sections below.
 - Screenshot harnesses, temporary profiles and `.review/` records are not included in the downloadable sample or site assets.
 
 ## Earlier captures
 
 `public/images/reading.png` and `public/images/notes.png` are earlier 1280 × 800 light-appearance captures made on 2026-09-28. They remain in the source tree but are no longer selected by the homepage or guide.
 
-Those earlier images were native `webContents.capturePage()` output from a temporary harness running the compiled app with an independent profile. They showed the original morning essay, not the current Christmas Ribbon example. The harness did not alter the app's DOM or styles. It cancelled renderer HTTP/HTTPS requests and stopped the speech child process; the captures were not AI or speech acceptance evidence.
+Those earlier images were native `webContents.capturePage()` output from a temporary harness running the compiled app with an independent profile. They showed the original morning essay, while the later October 4 captures used the Christmas Ribbon example. The harness did not alter the app's DOM or styles. It cancelled renderer HTTP/HTTPS requests and stopped the speech child process; the captures were not AI or speech acceptance evidence.
 
 ## Editorial website design (2026-10-26)
 
@@ -54,7 +54,7 @@ The original `public/media/md-duck-workflow-{zh,en}.mp4` files were 90-second, 1
 
 `public/examples/md-duck-workflow.zip` is the matching practical library: loose drafts, two categorized series with local images, and a before/after revision case. Open the extracted `library/` in the reader; reference snapshots and instructions stay outside it. It includes bilingual instructions, prompts and a GPL license, without app profiles or hidden review data. `scripts/build-starter.mjs md-duck-workflow` creates the deterministic archive.
 
-## Article spaces captures (2026-11-19)
+## Article spaces captures (2026-11-19; superseded by November 24 assets)
 
 `public/images/spaces/` contains genuine 1440 × 960 Mac captures of the installed `0.1.0-beta.10` application, using an isolated profile and public demo folders under `/Users/Shared/MD Duck Public Demo`. The user's private articles, settings and reading positions were not used. `reading`, `switcher`, `overview`, `codex-task` and `ai-handoff` have PNG originals and WebP display copies. The capture data selects WebP images with translated alt text and captions. The homepage crops the empty lower portion of the overview with CSS; its link opens the complete image.
 
@@ -80,3 +80,20 @@ The demonstration actually saved revised source and translation files, observed 
 Capture reports and raw originals are in `../verification/website-media-20261124/`; `assets-manifest.json`, `media-validation.json` and `film-build.json` record final assets, decoding and production metadata. Normal builds do not require the capture harness, Electron, Pillow or ffmpeg.
 
 The current three-space ZIP has 15 files: the previous 12 plus the inquiry original/translation under `Bilingual Review/01-clearer-product-inquiry/` and the GPL license. Its source is tracked under `public/examples/md-duck-spaces/` and `scripts/build-starter.mjs md-duck-spaces` rebuilds it deterministically. All screenshots use Mac; the tutorials separately explain Windows file operations and shortcuts without presenting a Mac capture as Windows.
+
+## First-read and save/review recordings (2026-11-30)
+
+The default beginner path is `#first-read`, using `public/examples/md-duck-starter.zip`: extract it, open `md-duck-starter`, then read the first article and save a note. The `#save-markdown` tutorial separately explains editing the existing file on Mac and Windows. The older workflow and spaces ZIPs remain advanced exercises with their own folder instructions. No existing public asset URLs are removed.
+
+Two new approximately 33-second silent recordings show the actual installed Mac beta.10 reader with an isolated demo profile and practice article. A demo script writes a prepared revision to the real article files; the recording then shows the application's update notification, actual before/after comparison and **Mark as viewed** interaction. The “ten-minute walk” is supplied fictional practice information. The image is a continuous reader capture with a caption band outside the app, not a sequence of substituted UI screenshots.
+
+| File | Duration | Frames | Dimensions | SHA-256 |
+| --- | ---: | ---: | --- | --- |
+| `public/media/md-duck-save-review-zh.mp4` | 32.575 s | 402 | 1440 × 1000 | `adceeb596d7ca5f2e7b6a503cd370b1b6114ebb68641fc8bf11d8a43a8b19cda` |
+| `public/media/md-duck-save-review-en.mp4` | 32.661 s | 403 | 1440 × 1000 | `29c14d8fc5a36cde5705257eafb1d0a8583a8e96aa9a82464046b47a1262ce85` |
+
+Each video has a localized `.vtt` caption file, `.txt` transcript and `public/images/onboarding/save-review-{zh,en}.png` poster. Players use native controls, `preload="none"` and no autoplay. Regular builds serve the committed files and do not run the capture harness or video encoder. `../verification/website-save-review-20261130/manifest.json` records the raw-run reports, media dimensions, duration, frame count and hashes. Both runs recorded zero network attempts and zero AI calls, and left the installed application unchanged.
+
+These clips show the reader reacting to a saved file. They do **not** show a text editor's save dialog, a running Codex/other AI task, Windows screen capture, installation or publication. The separate Mac/Windows text instructions must retain those boundaries. The longer 108-second screenshot walkthrough and the real space-switching clips remain available for their distinct purposes.
+
+The shared `#contact` section uses the existing MD Duck brand and plain links configured in `src/data/community.ts`; no Telegram chat screenshots, account credentials or private user content are embedded as website assets.

@@ -28,9 +28,9 @@ Windows automated checks passed for packaged and installed-app spaces, startup r
 
 Choose **Open folder** or **Open a file** in MD Duck, or drop a Markdown file into the window. After opening a folder, choose an article from the directory tree on the left. A source file and its associated Chinese translation open as one article.
 
-For a first look, choose **Open example**. You can also download the [bilingual sample article](/examples/a-slower-morning.zip), unzip it, and open `article.md`.
+For your first session, follow [Start reading in 3 minutes](#first-read): download the recommended practice library, unzip it, open the `md-duck-starter` folder, and select its first article. **Open example** inside the app is another way to try reading.
 
-Keep using your preferred AI or editor to change the text. MD Duck refreshes the reading view when you save. Use **Typography** to adjust text size, and **Settings** to change the interface language.
+Keep using your preferred AI or editor to change the text. If your AI only chats, follow [Save your AI revision](#save-markdown) to save the complete response back to the original file. MD Duck refreshes the reading view when you save. Use **Typography** to adjust text size, and **Settings** to change the interface language.
 
 <h2 id="review-workflow">Find a comfortable review routine</h2>
 
