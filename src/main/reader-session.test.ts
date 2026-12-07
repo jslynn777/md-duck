@@ -227,7 +227,7 @@ describe('independent article-space reader sessions', () => {
     const saved = JSON.stringify({ root: roots[0], openPath: source, scroll: { [source]: 'paragraph:kept' }, prefs: { model: DEFAULT_MODEL }, openRouterKey: null })
     await fs.writeFile(settingsFile, saved)
     const onSettingsError = vi.fn()
-    const ai = { state: () => ({ provider: 'custom', profiles: { custom: { hasKey: false, model: DEFAULT_MODEL } } }) } as unknown as ReturnType<typeof createAIService>
+    const ai = { state: () => ({ provider: 'custom', profiles: { custom: { baseUrl: 'https://example.test/v1', status: 'untested', hasKey: false, model: DEFAULT_MODEL } } }) } as unknown as ReturnType<typeof createAIService>
     const rename = vi.spyOn(fs, 'rename')
     const value = await session('first', roots[0], ai, { onSettingsError })
     expect(value.state()).toMatchObject({ openPath: source, scroll: { [source]: 'paragraph:kept' } })
@@ -243,7 +243,7 @@ describe('independent article-space reader sessions', () => {
     const saved = JSON.stringify({ root: roots[0], openPath: source, scroll: { [source]: 'paragraph:kept' }, prefs: { model: DEFAULT_MODEL }, openRouterKey: 'enc:retained-secret' })
     await fs.writeFile(settingsFile, saved)
     const onSettingsError = vi.fn()
-    const ai = { state: () => ({ provider: 'custom', profiles: { custom: { hasKey: true, model: 'custom/new-model' } } }) } as unknown as ReturnType<typeof createAIService>
+    const ai = { state: () => ({ provider: 'custom', profiles: { custom: { baseUrl: 'https://example.test/v1', status: 'untested', hasKey: true, model: 'custom/new-model' } } }) } as unknown as ReturnType<typeof createAIService>
     const actualRename = fs.rename.bind(fs)
     const rename = vi.spyOn(fs, 'rename').mockImplementation(async (from, to) => {
       if (to === settingsFile) throw Object.assign(new Error('fixture storage failure'), { code: 'EACCES' })
@@ -366,7 +366,7 @@ describe('independent article-space reader sessions', () => {
     const fetcher = vi.fn((_url: string, init: RequestInit) => ++requests === 1 ? pending : Promise.resolve(responseFor(init)))
     vi.stubGlobal('fetch', fetcher)
     const ai = {
-      state: () => ({ provider: 'custom', profiles: { custom: { hasKey: true, model: 'test/model' } } }),
+      state: () => ({ provider: 'custom', profiles: { custom: { baseUrl: 'https://example.test/v1', status: 'untested', hasKey: true, model: 'test/model' } } }),
       credentials: () => ({ provider: 'custom', baseUrl: 'https://ai.example.invalid/v1', model: 'test/model', key: 'fixture-key' })
     } as unknown as ReturnType<typeof createAIService>
     const [a, b] = await Promise.all([session('first', roots[0], ai), session('second', roots[1], ai)])

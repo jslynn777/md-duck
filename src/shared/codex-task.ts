@@ -49,6 +49,7 @@ export type CodexApproval = {
 }
 
 export type CodexTaskSnapshot = {
+  engine?: import('./space-agent').SpaceAgentEngine
   spaceId: string
   root: string
   availability: CodexAvailability
@@ -56,7 +57,7 @@ export type CodexTaskSnapshot = {
   approvals: CodexApproval[]
 }
 
-export type CodexTaskInput = { prompt: string; relativePath?: string }
+export type CodexTaskInput = { prompt: string; relativePath?: string; engine?: import('./space-agent').SpaceAgentEngine; noteIds?: string[] }
 export type CodexApprovalResponse = { id: string; decision?: 'approve' | 'decline'; answers?: Record<string, string[]> }
 
 export function codexTaskIsActive(task: CodexTask | null | undefined): boolean {

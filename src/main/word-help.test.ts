@@ -113,6 +113,16 @@ describe('dictionary pronunciation lookup', () => {
 })
 
 describe('structured word explanations', () => {
+  it('allows a local keyless service and preserves a custom native protocol', async () => {
+    const fetcher = vi.fn(async (_url: string, _init?: RequestInit) => aiResponse(basic))
+    const service = createWordHelpService({ fetcher })
+    await service.explainWord('bank', 'A river bank.', false, { key: '', model: 'local', provider: 'custom', baseUrl: 'http://127.0.0.1:11434/v1' })
+    expect(fetcher.mock.calls[0][0]).toBe('http://127.0.0.1:11434/v1/chat/completions')
+    fetcher.mockImplementation(async () => jsonResponse({ content: [{ type: 'text', text: JSON.stringify(basic) }], stop_reason: 'end_turn' }))
+    await service.explainWord('bank', 'A river bank.', false, { key: 'test-only', model: 'native', provider: 'custom', protocol: 'anthropic', baseUrl: 'https://example.test' })
+    expect(fetcher.mock.calls[1][0]).toBe('https://example.test/v1/messages')
+    await expect(service.explainWord('bank', 'A river bank.', false, { key: '', model: 'remote', provider: 'custom', baseUrl: 'https://example.test' })).rejects.toThrow('NO_KEY')
+  })
   it('accepts JSON and a single JSON code fence while returning only known fields', () => {
     expect(parseWordExplanation(JSON.stringify({ ...basic, ipa: '/fake/', unknown: 'hidden' }), false)).toEqual(basic)
     expect(parseWordExplanation('```json\n' + JSON.stringify(detailed) + '\n```', true)).toEqual(detailed)

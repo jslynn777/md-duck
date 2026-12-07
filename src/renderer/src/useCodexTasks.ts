@@ -1,5 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import type { CodexApprovalResponse, CodexTaskInput, CodexTaskSnapshot } from '../../shared/codex-task'
+import { codexTaskIsActive } from '../../shared/codex-task'
+import type { SpaceAgentEngine } from '../../shared/space-agent'
 type Action = 'check' | 'submit' | 'stop' | 'takeover' | 'respond'
 
 export function codexRootsMatch(first: string, second: string): boolean {
@@ -10,7 +12,17 @@ export function codexRootsMatch(first: string, second: string): boolean {
   return normalize(first) === normalize(second)
 }
 
+export function restoredAgentEngine(snapshot: CodexTaskSnapshot, selected?: SpaceAgentEngine, expectedRoot?: string | null): SpaceAgentEngine | null {
+  if (expectedRoot && !codexRootsMatch(snapshot.root, expectedRoot)) return null
+  const received = snapshot.engine ?? 'codex'
+  return selected === undefined || selected === received ? received : null
+}
+
 export function useCodexTasks(spaceId?: string | null, root?: string | null) {
+  const [engines, setEngines] = useState<Record<string, SpaceAgentEngine>>({})
+  const engine = spaceId ? engines[spaceId] ?? 'codex' : 'codex'
+  const engineChoices = useRef(engines)
+  engineChoices.current = engines
   const [snapshots, setSnapshots] = useState<Record<string, CodexTaskSnapshot>>({})
   const [loading, setLoading] = useState<Record<string, boolean>>({})
   const [busy, setBusy] = useState<Record<string, Action[]>>({})
@@ -22,7 +34,12 @@ export function useCodexTasks(spaceId?: string | null, root?: string | null) {
   latestRoot.current = root
   cache.current = snapshots
   function accept(snapshot: CodexTaskSnapshot) {
-    if (snapshot.spaceId === latestSpace.current && latestRoot.current && !codexRootsMatch(snapshot.root, latestRoot.current)) return
+    const receivedEngine = restoredAgentEngine(snapshot, engineChoices.current[snapshot.spaceId], snapshot.spaceId === latestSpace.current ? latestRoot.current : undefined)
+    if (!receivedEngine) return
+    if (engineChoices.current[snapshot.spaceId] === undefined) {
+      engineChoices.current = { ...engineChoices.current, [snapshot.spaceId]: receivedEngine }
+      setEngines(engineChoices.current)
+    }
     cache.current = { ...cache.current, [snapshot.spaceId]: snapshot }
     setSnapshots(cache.current)
   }
@@ -36,12 +53,16 @@ export function useCodexTasks(spaceId?: string | null, root?: string | null) {
     const version = versions.current.get(spaceId) ?? 0
     setLoading(current => ({ ...current, [spaceId]: true }))
     setErrors(current => ({ ...current, [spaceId]: '' }))
-    void window.api.getCodexTask(spaceId).then(snapshot => {
+    void window.api.getCodexTask(spaceId, engineChoices.current[spaceId]).then(async snapshot => {
+      const receivedEngine = snapshot.engine ?? 'codex'
+      if (live && snapshot.availability.state === 'unknown' && (engineChoices.current[spaceId] === undefined || engineChoices.current[spaceId] === receivedEngine)) return window.api.checkCodex(spaceId, receivedEngine)
+      return snapshot
+    }).then(snapshot => {
       if (live && snapshot.spaceId === spaceId && version === (versions.current.get(spaceId) ?? 0)) accept(snapshot)
     }).catch(reason => { if (live) setErrors(current => ({ ...current, [spaceId]: String(reason instanceof Error ? reason.message : reason) })) })
       .finally(() => { if (live) setLoading(current => ({ ...current, [spaceId]: false })) })
     return () => { live = false }
-  }, [spaceId, root])
+  }, [spaceId, root, engine])
 
   async function run(kind: Action, action: (id: string) => Promise<CodexTaskSnapshot>) {
     const id = spaceId
@@ -67,19 +88,25 @@ export function useCodexTasks(spaceId?: string | null, root?: string | null) {
     }
   }
   return {
+    engine,
+    setEngine: (value: SpaceAgentEngine) => {
+      if (!spaceId || pending.current.get(spaceId)?.size || codexTaskIsActive(cache.current[spaceId]?.task)) return
+      engineChoices.current = { ...engineChoices.current, [spaceId]: value }
+      setEngines(engineChoices.current)
+    },
     snapshots,
-    snapshot: spaceId && snapshots[spaceId] && (!root || codexRootsMatch(snapshots[spaceId].root, root)) ? snapshots[spaceId] : null,
+    snapshot: spaceId && snapshots[spaceId] && (snapshots[spaceId].engine ?? 'codex') === engine && (!root || codexRootsMatch(snapshots[spaceId].root, root)) ? snapshots[spaceId] : null,
     loading: !!spaceId && !!loading[spaceId],
     checking: !!spaceId && !!busy[spaceId]?.includes('check'),
     busy: !!spaceId && !!busy[spaceId]?.length,
     controlBusy: !!spaceId && !!busy[spaceId]?.some(action => action === 'stop' || action === 'takeover'),
     replyBusy: !!spaceId && !!busy[spaceId]?.some(action => action === 'stop' || action === 'takeover' || action === 'respond'),
     error: spaceId ? errors[spaceId] ?? '' : '',
-    check: () => run('check', id => window.api.checkCodex(id)),
+    check: () => run('check', id => window.api.checkCodex(id, engine)),
     start: (input: CodexTaskInput) => run('submit', id => {
       const previous = cache.current[id]
-      return previous?.task?.threadId && codexRootsMatch(previous.task.root, latestRoot.current ?? previous.root)
-        ? window.api.resumeCodexTask(id, input) : window.api.startCodexTask(id, input)
+      return engine === 'codex' && previous?.task?.threadId && codexRootsMatch(previous.task.root, latestRoot.current ?? previous.root)
+        ? window.api.resumeCodexTask(id, { ...input, engine }) : window.api.startCodexTask(id, { ...input, engine })
     }),
     stop: () => run('stop', id => window.api.stopCodexTask(id)),
     takeover: () => run('takeover', id => window.api.takeoverCodexTask(id)),

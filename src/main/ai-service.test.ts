@@ -211,3 +211,154 @@ describe('AI profile storage and connection state', () => {
     expect(service.state().profiles.openrouter.hasKey).toBe(false)
   })
 })
+
+describe('native provider protocols and model compatibility', () => {
+  const history = [{ role: 'system' as const, content: 'Keep block IDs.' }, { role: 'user' as const, content: 'Revise this.' }, { role: 'assistant' as const, content: 'Earlier reply.' }, { role: 'user' as const, content: 'Be concise.' }]
+  it('uses Anthropic Messages with a top-level system and only text response blocks', async () => {
+    const fetcher = vi.fn(async () => new Response(JSON.stringify({ content: [{ type: 'thinking', thinking: 'private reasoning' }, { type: 'text', text: 'Revised ' }, { type: 'text', text: 'article.' }], stop_reason: 'end_turn' })))
+    expect(await requestChat({ ...credentials, provider: 'anthropic', baseUrl: AI_PRESETS.anthropic.baseUrl, model: 'claude-sonnet-4-5' }, history, { fetcher, maxTokens: 500 })).toBe('Revised article.')
+    const [url, init] = fetcher.mock.calls[0] as unknown as [string, RequestInit]
+    expect(url).toBe('https://api.anthropic.com/v1/messages')
+    expect(init.headers).toMatchObject({ 'x-api-key': credentials.key, 'anthropic-version': '2023-06-01' })
+    expect(init.headers).not.toHaveProperty('Authorization')
+    expect(JSON.parse(String(init.body))).toMatchObject({ system: 'Keep block IDs.', messages: history.slice(1), max_tokens: 500, model: 'claude-sonnet-4-5' })
+    expect(init.redirect).toBe('error')
+  })
+
+  it('uses Gemini native generation, maps assistant roles, and excludes thought output', async () => {
+    const fetcher = vi.fn(async () => new Response(JSON.stringify({ candidates: [{ content: { parts: [{ thought: true, text: 'internal thought' }, { text: '自然中文' }] }, finishReason: 'STOP' }] })))
+    expect(await requestChat({ ...credentials, provider: 'gemini', baseUrl: AI_PRESETS.gemini.baseUrl, model: 'gemini-2.5-flash' }, history, { fetcher, maxTokens: 700 })).toBe('自然中文')
+    const [url, init] = fetcher.mock.calls[0] as unknown as [string, RequestInit]
+    expect(url).toBe('https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent')
+    expect(url).not.toContain(credentials.key)
+    expect(init.headers).toMatchObject({ 'x-goog-api-key': credentials.key })
+    expect(init.headers).not.toHaveProperty('Authorization')
+    expect(JSON.parse(String(init.body))).toMatchObject({ systemInstruction: { parts: [{ text: 'Keep block IDs.' }] }, contents: [{ role: 'user', parts: [{ text: 'Revise this.' }] }, { role: 'model', parts: [{ text: 'Earlier reply.' }] }, { role: 'user', parts: [{ text: 'Be concise.' }] }], generationConfig: { maxOutputTokens: 700 } })
+  })
+
+  it.each([
+    ['anthropic', '/v1', '/v1/messages', { content: [{ type: 'text', text: 'OK' }] }],
+    ['gemini', '/v1beta', '/v1beta/models/test%2Fmodel:generateContent', { candidates: [{ content: { parts: [{ text: 'OK' }] } }] }]
+  ] as const)('supports custom %s gateways without duplicating version paths', async (protocol, basePath, expected, response) => {
+    const fetcher = vi.fn(async () => new Response(JSON.stringify(response)))
+    await expect(requestChat({ ...credentials, provider: 'custom', protocol, baseUrl: `https://gateway.example${basePath}` }, messages, { fetcher })).resolves.toBe('OK')
+    expect((fetcher.mock.calls[0] as unknown[])[0]).toBe(`https://gateway.example${expected}`)
+  })
+
+  it('supports keyless Ollama only for explicitly local custom endpoints', async () => {
+    const fetcher = vi.fn(async () => reply())
+    await expect(requestChat({ ...credentials, provider: 'custom', baseUrl: 'http://localhost:11434/v1', key: '' }, messages, { fetcher })).resolves.toBe('OK')
+    expect((fetcher.mock.calls[0] as unknown as [string, RequestInit])[1].headers).not.toHaveProperty('Authorization')
+    await expect(requestChat({ ...credentials, provider: 'custom', baseUrl: 'https://remote.example/v1', key: '' }, messages, { fetcher })).rejects.toThrow('NO_KEY')
+    await expect(requestChat({ ...credentials, provider: 'openai', baseUrl: 'https://api.openai.com/v1', key: '' }, messages, { fetcher })).rejects.toThrow('NO_KEY')
+    expect(fetcher).toHaveBeenCalledTimes(1)
+  })
+
+  it('does not send unsupported sampling fields or old token limits to GPT-5 mini', async () => {
+    const fetcher = vi.fn(async () => reply())
+    await requestChat({ ...credentials, provider: 'openai', baseUrl: AI_PRESETS.openai.baseUrl, model: 'gpt-5-mini' }, messages, { maxTokens: 2000, temperature: 0.1, fetcher })
+    const body = JSON.parse(String((fetcher.mock.calls[0] as unknown as [string, RequestInit])[1].body))
+    expect(body).toMatchObject({ max_completion_tokens: 2000, model: 'gpt-5-mini' })
+    expect(body).not.toHaveProperty('temperature')
+    expect(body).not.toHaveProperty('max_tokens')
+  })
+
+  it('preserves the explicitly selected DeepSeek reasoning model', async () => {
+    const fetcher = vi.fn(async () => reply())
+    await requestChat({ ...credentials, provider: 'deepseek', baseUrl: AI_PRESETS.deepseek.baseUrl, model: 'deepseek-reasoner' }, messages, { fetcher })
+    const body = JSON.parse(String((fetcher.mock.calls[0] as unknown as [string, RequestInit])[1].body))
+    expect(body.model).toBe('deepseek-reasoner')
+    expect(body).not.toHaveProperty('thinking')
+    expect(body).not.toHaveProperty('temperature')
+    expect(AI_PRESETS.deepseek.model).toBe('deepseek-chat')
+  })
+
+  it.each([
+    ['anthropic', { content: [{ type: 'text', text: 'partial' }], stop_reason: 'max_tokens' }, 'ERR_TRUNCATED'],
+    ['anthropic', { content: [], stop_reason: 'refusal' }, 'ERR_REFUSED'],
+    ['gemini', { promptFeedback: { blockReason: 'SAFETY' } }, 'ERR_SAFETY'],
+    ['gemini', { candidates: [{ finishReason: 'MAX_TOKENS', content: { parts: [{ text: 'partial' }] } }] }, 'ERR_TRUNCATED'],
+    ['gemini', { candidates: [{ finishReason: 'SAFETY' }] }, 'ERR_SAFETY']
+  ] as const)('detects native %s non-success output without accepting partial text', async (provider, payload, code) => {
+    await expect(requestChat({ ...credentials, provider, baseUrl: AI_PRESETS[provider].baseUrl }, messages, { fetcher: async () => new Response(JSON.stringify(payload)) })).rejects.toThrow(code)
+  })
+
+  it.each([
+    [400, { error: { status: 'INVALID_ARGUMENT', details: [{ reason: 'API_KEY_INVALID' }] } }, 'ERR_BAD_KEY'],
+    [429, { error: { code: 'insufficient_quota' } }, 'ERR_NO_CREDIT'],
+    [429, { error: { status: 'RESOURCE_EXHAUSTED' } }, 'ERR_RATE_LIMIT'],
+    [400, { error: { status: 'FAILED_PRECONDITION' } }, 'ERR_REGION'],
+    [400, { error: { status: 'INVALID_ARGUMENT' } }, 'ERR_BAD_REQUEST'],
+    [400, { error: { code: 'context_length_exceeded' } }, 'ERR_CONTEXT'],
+    [529, { error: { type: 'overloaded_error' } }, 'ERR_OVERLOADED']
+  ] as const)('normalizes HTTP %s provider codes without leaking diagnostic text', async (status, payload, code) => {
+    await expect(requestChat(credentials, messages, { fetcher: async () => new Response(JSON.stringify({ ...payload, privateDiagnostic: 'secret' }), { status }) })).rejects.toThrow(code)
+  })
+})
+
+describe('six-profile storage migration', () => {
+  it('migrates v1 profiles atomically without losing ciphertext, custom endpoint or explicit model', async () => {
+    const { service, options } = await fixture()
+    service.dispose()
+    const encryptedKey = encrypt('existing-secret')
+    await writeFile(options.storePath, JSON.stringify({ version: 1, provider: 'deepseek', profiles: {
+      openrouter: { baseUrl: AI_PRESETS.openrouter.baseUrl, model: 'explicit/router-model', encryptedKey },
+      deepseek: { baseUrl: AI_PRESETS.deepseek.baseUrl, model: 'deepseek-flash', encryptedKey },
+      custom: { baseUrl: 'http://localhost:11434/v1', model: 'qwen3:8b' }
+    } }))
+    const fetcher = vi.fn()
+    const reloaded = createAIService({ ...options, fetcher })
+    disposers.push(reloaded.dispose)
+    await reloaded.init()
+    const disk = JSON.parse(await readFile(options.storePath, 'utf8'))
+    expect(disk.version).toBe(2)
+    expect(Object.keys(disk.profiles)).toHaveLength(6)
+    expect(disk.profiles.deepseek).toMatchObject({ encryptedKey, model: 'deepseek-flash', protocol: 'openai' })
+    expect(reloaded.credentials()).toMatchObject({ provider: 'deepseek', key: 'existing-secret', model: 'deepseek-flash' })
+    expect(reloaded.state().profiles.custom).toMatchObject({ baseUrl: 'http://localhost:11434/v1', model: 'qwen3:8b', hasKey: false, status: 'untested' })
+    expect(reloaded.state().profiles.anthropic.protocol).toBe('anthropic')
+    expect(fetcher).not.toHaveBeenCalled()
+  })
+
+  it('keeps all six encrypted profiles independent over save and reload', async () => {
+    const { service, options } = await fixture()
+    const providers = ['openai', 'anthropic', 'gemini', 'deepseek', 'openrouter', 'custom'] as const
+    for (const provider of providers) {
+      await service.save({ provider, baseUrl: provider === 'custom' ? 'https://gateway.example/v1' : AI_PRESETS[provider].baseUrl, model: `chosen-${provider}`, key: `secret-${provider}`, ...(provider === 'custom' ? { protocol: 'anthropic' as const } : {}) })
+    }
+    const reloaded = createAIService(options)
+    disposers.push(reloaded.dispose)
+    await reloaded.init()
+    for (const provider of providers) {
+      const profile = reloaded.state().profiles[provider]
+      await reloaded.save({ provider, baseUrl: profile.baseUrl, model: profile.model })
+      expect(reloaded.credentials()).toMatchObject({ key: `secret-${provider}`, model: `chosen-${provider}` })
+    }
+    expect(reloaded.credentials().protocol).toBe('anthropic')
+    expect(await readFile(options.storePath, 'utf8')).not.toContain('secret-')
+    expect(JSON.stringify(reloaded.state())).not.toContain('secret-')
+  })
+
+  it('refuses a protocol swap on a fixed preset and supports keyless local testing', async () => {
+    const { service } = await fixture({ fetcher: async () => reply() })
+    await expect(service.save({ provider: 'openai', ...AI_PRESETS.openai, protocol: 'anthropic', key: 'secret' })).rejects.toThrow('ERR_CONFIG')
+    await service.save({ provider: 'custom', baseUrl: 'http://127.0.0.1:11434/v1', protocol: 'openai', model: 'qwen3:8b' })
+    expect(service.state().profiles.custom).toMatchObject({ hasKey: false, status: 'untested' })
+    expect((await service.test()).profiles.custom.status).toBe('connected')
+  })
+})
+
+it('retains malformed legacy profile ciphertext when migrating or saving a different service', async () => {
+  const { service, options } = await fixture()
+  service.dispose()
+  const legacyCustom = { baseUrl: 'http://remote.example/v1', model: 'older-model', encryptedKey: encrypt('recoverable-key') }
+  await writeFile(options.storePath, JSON.stringify({ version: 1, provider: 'openrouter', profiles: { custom: legacyCustom } }))
+  const migrated = createAIService(options)
+  disposers.push(migrated.dispose)
+  await migrated.init()
+  await migrated.save(config('openrouter', 'new-router-key'))
+  expect(JSON.parse(await readFile(options.storePath, 'utf8')).profiles.custom).toEqual(legacyCustom)
+  await expect(migrated.save({ provider: 'custom', baseUrl: 'http://localhost:11434/v1', model: 'local' })).rejects.toThrow('ERR_STORAGE')
+  await migrated.save({ provider: 'custom', baseUrl: 'http://localhost:11434/v1', model: 'local', key: null })
+  expect(JSON.parse(await readFile(options.storePath, 'utf8')).profiles.custom).not.toHaveProperty('encryptedKey')
+})

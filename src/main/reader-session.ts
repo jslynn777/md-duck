@@ -26,7 +26,7 @@ import { createLibraryManager } from './library-manager'
 import { createDocumentChangeStore } from './document-change-store'
 import type { LibraryChange, LibraryCommand, LibraryFolder } from '../shared/library'
 import { relocateScroll } from '../shared/library-relocation'
-import type { AIConfigInput } from '../shared/ai'
+import { isAIConfigured, type AIConfigInput } from '../shared/ai'
 import { buildCatalog, fallbackCatalog } from '../shared/models'
 import {
   DEFAULT_MODEL,
@@ -310,7 +310,7 @@ export function createReaderSession(options: ReaderSessionOptions) {
     const current = options.ai()!.state()
     const profile = current.profiles[current.provider]
     const next = await options.ai()!.save({ provider: current.provider, baseUrl: profile.baseUrl, model: profile.model, key })
-    return next.profiles[next.provider].hasKey
+    return isAIConfigured(next)
   })
 
   handleReady('ai:get', () => options.ai()!.state())
@@ -323,7 +323,7 @@ export function createReaderSession(options: ReaderSessionOptions) {
     if (options.isTaskActive?.()) throw new Error('ERR_CODEX_BUSY')
     await assertLibraryDocument(settings.root, library, filePath, documentId)
     const credentials = options.ai()!.credentials()
-    if (!credentials.key) throw new Error('NO_KEY')
+    if (!isAIConfigured(options.ai()!.state())) throw new Error('NO_KEY')
     return translator.start(filePath, {
       model: credentials.model,
       identity: `${credentials.provider}:${credentials.baseUrl}:${credentials.model}`,
@@ -541,7 +541,7 @@ export function createReaderSession(options: ReaderSessionOptions) {
       libraryIssue,
       libraryChange: latestLibraryChange,
       prefs: settings.prefs,
-      hasKey: options.ai() ? options.ai()!.state().profiles[options.ai()!.state().provider].hasKey : Boolean(settings.openRouterKey),
+      hasKey: options.ai() ? isAIConfigured(options.ai()!.state()) : Boolean(settings.openRouterKey),
       openPath: settings.openPath,
       scroll: settings.scroll
     }
@@ -890,6 +890,8 @@ export function createReaderSession(options: ReaderSessionOptions) {
       await flushSettingsOnQuit()
     },
     allowed: isAllowed,
+    revisionNotes: async (path: string) => (await reviews.load(path)).notes,
+    revisionTranslation: async (path: string) => await translator.getTargetPath(path),
     refresh: async () => { if (settings.root && !disposed && !relocating && !managingLibrary && !activeTranslations.size) { await watchRoot(settings.root); await refreshPreview() } },
     openDocument: (path: string) => libraryManager.exclusive(() => openDocument(path)),
     busy: () => managingLibrary || activeTranslations.size > 0 || !!options.isTaskActive?.(),

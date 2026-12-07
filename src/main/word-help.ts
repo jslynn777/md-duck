@@ -1,12 +1,12 @@
 import { createHash } from 'node:crypto'
-import { AI_PRESETS } from '../shared/ai'
+import { AI_PRESETS, isLocalAIEndpoint } from '../shared/ai'
 import { requestChat, type AICredentials } from './ai-service'
 import type { DictionaryResult, WordExplanation } from '../shared/word-help'
 import usIpaData from './data/ipa-dict/en_US.txt?raw'
 import ukIpaData from './data/ipa-dict/en_UK.txt?raw'
 
 type Fetcher = (url: string, init?: RequestInit) => Promise<Response>
-type Credentials = Pick<AICredentials, 'key' | 'model'> & Partial<Pick<AICredentials, 'provider' | 'baseUrl'>>
+type Credentials = Pick<AICredentials, 'key' | 'model'> & Partial<Pick<AICredentials, 'provider' | 'baseUrl' | 'protocol'>>
 type Options = {
   fetcher?: Fetcher
   cacheSize?: number
@@ -246,12 +246,12 @@ export function createWordHelpService(options: Options = {}) {
   }
 
   async function explainWord(input: string, sentence: string, detail: boolean, credentials: Credentials): Promise<WordExplanation> {
-    if (!credentials.key) throw new Error('NO_KEY')
+    if (!credentials.key && !isLocalAIEndpoint(credentials.provider ?? 'openrouter', credentials.baseUrl ?? '')) throw new Error('NO_KEY')
     const word = text(input, 80)?.replaceAll('’', "'")
     const context = typeof sentence === 'string' && sentence.length <= 12000 ? sentence : undefined
     if (!word || !normalizedWord(word) || context === undefined || typeof detail !== 'boolean') return badExplanation()
     const configured: AICredentials = { ...credentials, provider: credentials.provider ?? 'openrouter', baseUrl: credentials.baseUrl ?? AI_PRESETS[credentials.provider ?? 'openrouter'].baseUrl }
-    const cacheKey = JSON.stringify([word, context, detail, configured.provider, configured.baseUrl, configured.model, createHash('sha256').update(configured.key).digest('hex')])
+    const cacheKey = JSON.stringify([word, context, detail, configured.provider, configured.baseUrl, configured.protocol, configured.model, createHash('sha256').update(configured.key).digest('hex')])
     const saved = cached(explanations, cacheKey)
     if (saved) return saved
     const pending = explanationPending.get(cacheKey)

@@ -3,8 +3,8 @@ import { renderToStaticMarkup } from 'react-dom/server'
 import { describe, expect, it, vi } from 'vitest'
 import type { CodexTaskSnapshot } from '../../shared/codex-task'
 import type { SpaceSummary } from '../../shared/spaces'
-import { CodexTaskPanel, codexActivityCopy, codexErrorCopy, codexPhaseLabel } from './CodexTaskPanel'
-import { codexRootsMatch } from './useCodexTasks'
+import { CodexTaskPanel, agentErrorCopy, codexActivityCopy, codexErrorCopy, codexPhaseLabel } from './CodexTaskPanel'
+import { codexRootsMatch, restoredAgentEngine } from './useCodexTasks'
 
 const space: SpaceSummary = { id: 'a', name: 'Article series', root: '/articles', openPath: '/articles/one.md', createdAt: '', lastOpenedAt: '', availability: 'ready', windowOpen: false }
 const snapshot: CodexTaskSnapshot = { spaceId: 'a', root: '/articles', availability: { state: 'ready' }, task: null, approvals: [] }
@@ -68,5 +68,25 @@ describe('Codex space task panel', () => {
     expect(codexRootsMatch('/articles', '/moved-articles')).toBe(false)
     expect(codexErrorCopy('ERR_CODEX_WINDOWS_SANDBOX', 'zh')).toBe('请先在 Codex 完成 Windows 沙箱设置。')
     expect(codexErrorCopy('ERR_CODEX_STOP_UNCONFIRMED', 'zh')).toContain('尚未确认')
+  })
+  it('offers four real engines and keeps API setup separate from CLI installation', () => {
+    const html = renderToStaticMarkup(createElement(CodexTaskPanel, { open: true, engine: 'api', ui: 'en', space,
+      relativePath: 'one.md', snapshot: { ...snapshot, engine: 'api' }, loading: false, busy: false, error: '',
+      onStart: vi.fn(), onStop: vi.fn(), onRespond: vi.fn(), onClose: vi.fn(), onRefresh: vi.fn(), onReview: vi.fn(), onContext: vi.fn() }))
+    for (const label of ['Codex CLI', 'Claude Code', 'Gemini CLI', 'Built-in API revision']) expect(html).toContain(label)
+    expect(html).toContain('No CLI installation needed')
+    expect(html).toContain('AI settings')
+    expect(html).not.toContain('Local Codex was not found')
+  })
+  it('identifies the chosen engine and preserves content when an approval is stale', () => {
+    expect(agentErrorCopy('ERR_AGENT_NOT_INSTALLED', 'en', 'claude')).toContain('Claude Code')
+    expect(agentErrorCopy('ERR_REVISION_CONFLICT', 'zh', 'api')).toContain('文件已有新改动')
+    expect(agentErrorCopy('NO_KEY', 'en', 'api')).toContain('API key')
+  })
+  it('restores an active non-Codex engine without accepting a late previous-engine or moved-root response', () => {
+    expect(restoredAgentEngine({ ...snapshot, engine: 'claude' }, undefined, '/articles')).toBe('claude')
+    expect(restoredAgentEngine({ ...snapshot, engine: 'claude' }, 'api', '/articles')).toBeNull()
+    expect(restoredAgentEngine({ ...snapshot, engine: 'api' }, undefined, '/moved')).toBeNull()
+    expect(restoredAgentEngine(snapshot, undefined, '/articles')).toBe('codex')
   })
 })

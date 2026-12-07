@@ -1,3 +1,4 @@
+import { isAIConfigured } from '../../shared/ai'
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import {
   CircleHelp,
@@ -385,7 +386,7 @@ export function App() {
   const applyAISettings = useCallback((next: AISettings) => {
     const profile = next.profiles[next.provider]
     setAISettings(next)
-    setState((current) => current ? { ...current, hasKey: profile.hasKey, prefs: { ...current.prefs, model: profile.model } } : current)
+    setState((current) => current ? { ...current, hasKey: isAIConfigured(next), prefs: { ...current.prefs, model: profile.model } } : current)
     // A response issued using the previous service must not replace a new lookup.
     wordRequests.current.clear()
     setPop(null)
@@ -590,7 +591,7 @@ export function App() {
     onContext={space => setSpaceContext({ space, path: space.id === state.activeSpaceId && !doc?.missing ? doc?.sourcePath : undefined })}
     onClose={() => setSpacesOpen(false)} />
   const spaceContextDialog = spaceContext && <SpaceContext ui={ui} space={spaceContext.space} path={spaceContext.path} onClose={() => setSpaceContext(null)} />
-  const codexPanel = activeSpace && <CodexTaskPanel open={codexOpen} ui={ui} space={activeSpace}
+  const codexPanel = activeSpace && <CodexTaskPanel open={codexOpen} ui={ui} space={activeSpace} engine={codex.engine} onEngine={codex.setEngine} onSettings={() => setSettingsOpen(true)}
     relativePath={doc && pathInSpace(doc.sourcePath, activeSpace.root) ? doc.sourcePath.replaceAll('\\', '/').slice(activeSpace.root.replaceAll('\\', '/').replace(/\/$/, '').length + 1) : undefined}
     snapshot={codex.snapshot} loading={codex.loading || codex.checking} busy={codex.busy} controlBusy={codex.controlBusy} replyBusy={codex.replyBusy} error={codex.error}
     onClose={() => { captureAnchor(); setCodexOpen(false); document.querySelector<HTMLButtonElement>('.space-ai-entry')?.focus() }}
@@ -1831,7 +1832,7 @@ function Topbar({
       ) : null}
       <div className="codex-toolbar" data-phase={taskPhase}>
         <button className={`btn ghost space-ai-entry${codexOpen ? ' active' : ''}`} disabled={!space || !!pendingSpaceId} onClick={onCodex}
-          aria-expanded={codexOpen} aria-label={`Codex${taskLabel ? ` · ${taskLabel}` : ''}`} title={taskLabel ? `Codex · ${taskLabel}` : prefs.ui === 'zh' ? '给 Codex 一个本地任务，或查看其他 AI 的空间说明' : 'Give Codex a local task, or view space instructions for another AI'}>
+          aria-expanded={codexOpen} aria-label={`Codex${taskLabel ? ` · ${taskLabel}` : ''}`} title={taskLabel ? `Codex · ${taskLabel}` : prefs.ui === 'zh' ? '选择 AI 任务引擎，或复制空间说明' : 'Choose an AI task engine, or copy space instructions'}>
           {taskActive ? <Loader2 size={14} className={taskPhase === 'running' || taskPhase === 'starting' || taskPhase === 'stopping' ? 'spin' : ''} /> : <Sparkles size={15} />}<span>{taskLabel || (prefs.ui === 'zh' ? '交给 AI' : 'Give to AI')}</span>
         </button>
         {taskActive && <>

@@ -1,6 +1,6 @@
 import { useEffect, useId, useRef, useState } from 'react'
 import { LoaderCircle } from 'lucide-react'
-import { AI_PRESETS, type AIProvider, type AISettings as AISettingsValue } from '@shared/ai'
+import { AI_PRESETS, AI_PROVIDERS, isLocalAIEndpoint, canUseAIProfile, type AIProtocol, type AIProvider, type AISettings as AISettingsValue } from '@shared/ai'
 import type { UiLang } from '@shared/types'
 import { friendlyAIError } from './ai-ui-errors'
 import './ai-translation.css'
@@ -23,6 +23,7 @@ export function AISettings({ value, onChange, ui, onDraftStateChange }: AISettin
   const [key, setKey] = useState('')
   const [model, setModel] = useState(value?.profiles[value.provider].model ?? AI_PRESETS.openrouter.model)
   const [baseUrl, setBaseUrl] = useState(value?.profiles[value.provider].baseUrl ?? AI_PRESETS.openrouter.baseUrl)
+  const [protocol, setProtocol] = useState<AIProtocol>(value?.profiles[value.provider].protocol ?? AI_PRESETS[value?.provider ?? 'openrouter'].protocol)
   const [busy, setBusy] = useState<BusyAction>(null)
   const [error, setError] = useState('')
   const [help, setHelp] = useState(false)
@@ -35,9 +36,11 @@ export function AISettings({ value, onChange, ui, onDraftStateChange }: AISettin
   const onDraftStateRef = useRef(onDraftStateChange)
   onDraftStateRef.current = onDraftStateChange
   const profile = settings?.profiles[provider]
-  const fieldsChanged = !!settings && (!!key.trim() || model.trim() !== profile?.model || baseUrl.trim() !== profile?.baseUrl)
+  const fieldsChanged = !!settings && (!!key.trim() || model.trim() !== profile?.model || baseUrl.trim() !== profile?.baseUrl || protocol !== (profile?.protocol ?? AI_PRESETS[provider].protocol))
   const draftChanged = !!settings && (fieldsChanged || provider !== settings.provider)
   const blocked = busy !== null && busy !== 'auth'
+  const localEndpoint = isLocalAIEndpoint(provider, baseUrl)
+  const configured = canUseAIProfile(provider, profile)
 
   useEffect(() => { onDraftStateRef.current?.({ dirty: draftChanged, busy: blocked }) }, [draftChanged, blocked])
 
@@ -61,6 +64,7 @@ export function AISettings({ value, onChange, ui, onDraftStateChange }: AISettin
       setProvider(next.provider)
       setModel(next.profiles[next.provider].model)
       setBaseUrl(next.profiles[next.provider].baseUrl)
+      setProtocol(next.profiles[next.provider].protocol ?? AI_PRESETS[next.provider].protocol)
       onChangeRef.current(next)
     }).catch((cause: unknown) => {
       if (alive.current && request === version.current) setError(friendlyAIError(cause, ui))
@@ -82,21 +86,23 @@ export function AISettings({ value, onChange, ui, onDraftStateChange }: AISettin
     setProvider(next)
     setKey('')
     setError('')
-    setModel(settings?.profiles[next].model ?? AI_PRESETS[next].model)
-    setBaseUrl(settings?.profiles[next].baseUrl ?? AI_PRESETS[next].baseUrl)
+    setModel(settings?.profiles[next]?.model ?? AI_PRESETS[next].model)
+    setBaseUrl(settings?.profiles[next]?.baseUrl ?? AI_PRESETS[next].baseUrl)
+    setProtocol(settings?.profiles[next]?.protocol ?? AI_PRESETS[next].protocol)
   }
   async function save() {
     const request = ++version.current
     setError('')
     setAction('save')
     try {
-      const next = await window.api.saveAISettings({ provider, model: model.trim(), baseUrl: baseUrl.trim(), ...(key.trim() ? { key: key.trim() } : {}) })
+      const next = await window.api.saveAISettings({ provider, model: model.trim(), baseUrl: baseUrl.trim(), ...(provider === 'custom' ? { protocol } : {}), ...(key.trim() ? { key: key.trim() } : {}) })
       if (!alive.current || request !== version.current) return
       accept(next)
       setPendingProvider(null)
       setKey('')
       setModel(next.profiles[provider].model)
       setBaseUrl(next.profiles[provider].baseUrl)
+      setProtocol(next.profiles[provider].protocol ?? AI_PRESETS[provider].protocol)
     } catch (cause) {
       if (alive.current && request === version.current) setError(friendlyAIError(cause, ui))
     } finally {
@@ -104,7 +110,7 @@ export function AISettings({ value, onChange, ui, onDraftStateChange }: AISettin
     }
   }
   async function test() {
-    if (draftChanged || !profile?.hasKey) return
+    if (draftChanged || !configured) return
     const request = ++version.current
     setError('')
     setAction('test')
@@ -123,12 +129,13 @@ export function AISettings({ value, onChange, ui, onDraftStateChange }: AISettin
     setError('')
     setAction('clear')
     try {
-      const next = await window.api.saveAISettings({ provider, model: profile?.model || AI_PRESETS[provider].model, baseUrl: profile?.baseUrl || AI_PRESETS[provider].baseUrl, key: null })
+      const next = await window.api.saveAISettings({ provider, model: profile?.model || AI_PRESETS[provider].model, baseUrl: profile?.baseUrl || AI_PRESETS[provider].baseUrl, ...(provider === 'custom' ? { protocol: profile?.protocol ?? 'openai' } : {}), key: null })
       if (!alive.current || request !== version.current) return
       accept(next)
       setKey('')
       setModel(next.profiles[provider].model)
       setBaseUrl(next.profiles[provider].baseUrl)
+      setProtocol(next.profiles[provider].protocol ?? AI_PRESETS[provider].protocol)
     } catch (cause) {
       if (alive.current && request === version.current) setError(friendlyAIError(cause, ui))
     } finally {
@@ -147,6 +154,7 @@ export function AISettings({ value, onChange, ui, onDraftStateChange }: AISettin
       setProvider(next.provider)
       setModel(next.profiles[next.provider].model)
       setBaseUrl(next.profiles[next.provider].baseUrl)
+      setProtocol(next.profiles[next.provider].protocol ?? AI_PRESETS[next.provider].protocol)
     } catch (cause) {
       if (alive.current && request === version.current) setError(friendlyAIError(cause, ui))
     } finally {
@@ -166,18 +174,18 @@ export function AISettings({ value, onChange, ui, onDraftStateChange }: AISettin
     ? (zh ? '修改尚未保存。' : 'Changes are not saved yet.')
     : profile?.status === 'connected'
       ? (zh ? '连接可用。' : 'Connection verified.')
-      : profile?.hasKey
-        ? profile.status === 'error'
+      : configured
+        ? profile?.status === 'error'
           ? friendlyAIError(profile.error || (zh ? '连接失败，请重试。' : 'Connection failed. Please try again.'), ui)
-          : (zh ? '密钥已保存，尚未验证连接。' : 'Key saved. Connection has not been tested.')
+          : localEndpoint && !profile?.hasKey ? (zh ? '本机接口已保存，尚未验证连接。' : 'Local endpoint saved. Connection has not been tested.') : (zh ? '密钥已保存，尚未验证连接。' : 'Key saved. Connection has not been tested.')
         : (zh ? '尚未连接，可使用自己的服务账号。' : 'Not connected. Use your own service account.')
   const visibleError = error || (!draftChanged && profile?.status === 'error' ? friendlyAIError(profile.error, ui) : '')
 
   return <section className="ai-settings" aria-labelledby={`${id}-title`}>
-    <div className="ai-settings-heading"><h3 id={`${id}-title`}>{zh ? 'AI 服务' : 'AI service'}</h3><span>{zh ? '用于查词解释和文章翻译' : 'For word explanations and article translation'}</span></div>
+    <div className="ai-settings-heading"><h3 id={`${id}-title`}>{zh ? 'AI 服务' : 'AI service'}</h3><span>{zh ? '用于查词、翻译和精准改稿' : 'For explanations, translation and focused revisions'}</span></div>
     <label htmlFor={`${id}-provider`}>{zh ? '选择服务' : 'Choose a service'}</label>
     <select id={`${id}-provider`} value={provider} disabled={blocked} onChange={(event) => selectProvider(event.target.value as AIProvider)}>
-      <option value="openrouter">OpenRouter</option><option value="deepseek">DeepSeek</option><option value="custom">{zh ? '自定义服务（兼容 OpenAI）' : 'Custom service (OpenAI compatible)'}</option>
+      {AI_PROVIDERS.map(name => <option key={name} value={name}>{name === 'custom' ? (zh ? '自定义服务 / 本机模型' : 'Custom service / local model') : AI_PRESETS[name].name}</option>)}
     </select>
     {pendingProvider && <div className="ai-help" role="alert">
       <p>{zh ? '当前配置尚未保存。切换服务会放弃这些修改。' : 'This configuration has unsaved changes. Switching services will discard them.'}</p>
@@ -193,20 +201,24 @@ export function AISettings({ value, onChange, ui, onDraftStateChange }: AISettin
     </div>}
     <label htmlFor={`${id}-key`}>{provider === 'openrouter' ? (zh ? '或使用 API 密钥' : 'Or use an API key') : (zh ? 'API 密钥' : 'API key')}</label>
     <input id={`${id}-key`} type="password" value={key} onChange={(event) => { setKey(event.target.value); setError('') }} placeholder={profile?.hasKey ? (zh ? '此服务已有密钥，留空保留' : 'Key saved for this service; leave blank to keep') : (zh ? '粘贴此服务的 API 密钥' : 'Paste this service’s API key')} autoComplete="off" autoCapitalize="off" spellCheck={false} disabled={busy !== null} />
-    <div className="ai-model-line"><span>{zh ? '模型' : 'Model'}</span><code>{model || (zh ? '请在高级设置填写' : 'Set in advanced settings')}</code></div>
+    <label htmlFor={`${id}-model`}>{zh ? '模型（可选常用模型，也可直接输入）' : 'Model — choose a suggestion or type a name'}</label>
+    <input id={`${id}-model`} list={`${id}-models`} value={model} onChange={(event) => { setModel(event.target.value); setError('') }} placeholder={AI_PRESETS[provider].model || 'qwen3:8b'} spellCheck={false} autoComplete="off" disabled={busy !== null} />
+    <datalist id={`${id}-models`}>{AI_PRESETS[provider].models.map(name => <option key={name} value={name} />)}</datalist>
+    {provider === 'custom' && <><label htmlFor={`${id}-protocol`}>{zh ? '接口协议' : 'API protocol'}</label>
+      <select id={`${id}-protocol`} value={protocol} disabled={busy !== null} onChange={event => { setProtocol(event.target.value as AIProtocol); setError('') }}>
+        <option value="openai">OpenAI Chat Completions</option><option value="anthropic">Anthropic Messages</option><option value="gemini">Gemini generateContent</option>
+      </select></>}
     <details className="ai-advanced" open={provider === 'custom' ? true : undefined}>
-      <summary>{zh ? '高级设置' : 'Advanced settings'}</summary>
-      <label htmlFor={`${id}-model`}>{zh ? '模型名称' : 'Model name'}</label>
-      <input id={`${id}-model`} value={model} onChange={(event) => { setModel(event.target.value); setError('') }} placeholder={AI_PRESETS[provider].model} spellCheck={false} autoComplete="off" disabled={busy !== null} />
+      <summary>{zh ? '接口设置' : 'Endpoint settings'}</summary>
       <label htmlFor={`${id}-url`}>{zh ? '接口地址' : 'API base URL'}</label>
       <input id={`${id}-url`} type="url" value={baseUrl} onChange={(event) => { setBaseUrl(event.target.value); setError('') }} placeholder="https://api.example.com/v1" spellCheck={false} autoComplete="off" disabled={busy !== null || provider !== 'custom'} />
-      <p className="ai-hint">{zh ? '需要其他接口地址时请选择“自定义服务”。接口需兼容 OpenAI Chat Completions，地址不含 /chat/completions。' : 'Choose Custom service to use another API URL. It must support OpenAI Chat Completions; enter the base URL without /chat/completions.'}</p>
+      <p className="ai-hint">{provider === 'custom' ? (zh ? '选择中转站提供的协议和基础地址。Ollama 通常使用 OpenAI 协议与 http://localhost:11434/v1，本机接口可留空密钥。' : 'Match the gateway’s protocol and base URL. For Ollama, use OpenAI with http://localhost:11434/v1; a local endpoint may use an empty key.') : (zh ? '预设使用服务商官方地址；使用中转站时，请选择自定义服务。' : 'Presets use official endpoints. Choose Custom service for a gateway.')}</p>
     </details>
     <div className="ai-actions">
-      <button type="button" className="ai-button ai-button-primary" onClick={() => void save()} disabled={busy !== null || !draftChanged || (!key.trim() && !profile?.hasKey) || !model.trim() || !baseUrl.trim()}>
+      <button type="button" className="ai-button ai-button-primary" onClick={() => void save()} disabled={busy !== null || !draftChanged || (!key.trim() && !profile?.hasKey && !localEndpoint) || !model.trim() || !baseUrl.trim()}>
         {busy === 'save' && <LoaderCircle size={14} className="spin" />}{busy === 'save' ? (zh ? '正在保存…' : 'Saving…') : (zh ? '保存 AI 配置' : 'Save AI settings')}
       </button>
-      <button type="button" className="ai-button" onClick={() => void test()} disabled={busy !== null || draftChanged || !profile?.hasKey}>
+      <button type="button" className="ai-button" onClick={() => void test()} disabled={busy !== null || draftChanged || !configured}>
         {busy === 'test' && <LoaderCircle size={14} className="spin" />}{busy === 'test' ? (zh ? '正在测试…' : 'Testing…') : (zh ? '测试连接' : 'Test connection')}
       </button>
       {profile?.hasKey && <button type="button" className="ai-text-button" onClick={() => void clearKey()} disabled={busy !== null}>{zh ? '清除此服务密钥' : 'Remove this service’s key'}</button>}

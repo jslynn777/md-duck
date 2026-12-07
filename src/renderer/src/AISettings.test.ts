@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { ReactElement, ReactNode } from 'react'
-import type { AISettings as AISettingsValue } from '../../shared/ai'
+import { AI_PRESETS, type AISettings as AISettingsValue } from '../../shared/ai'
 import { AISettings } from './AISettings'
 
 // Exercise the real form handlers with in-memory hooks and mocked IPC, without keys or networking.
@@ -34,6 +34,9 @@ function initial(): AISettingsValue {
   return {
     provider: 'openrouter',
     profiles: {
+      openai: { ...AI_PRESETS.openai, hasKey: false, status: 'unconfigured' },
+      anthropic: { ...AI_PRESETS.anthropic, hasKey: false, status: 'unconfigured' },
+      gemini: { ...AI_PRESETS.gemini, hasKey: false, status: 'unconfigured' },
       openrouter: { baseUrl: 'https://openrouter.ai/api/v1', model: 'openai/gpt-4.1-mini', hasKey: true, status: 'untested' },
       deepseek: { baseUrl: 'https://api.deepseek.com', model: 'deepseek-flash', hasKey: false, status: 'unconfigured' },
       custom: { baseUrl: '', model: '', hasKey: false, status: 'unconfigured' }
@@ -175,5 +178,43 @@ describe('AI settings consent and draft state', () => {
     expect(draft).toHaveBeenLastCalledWith({ dirty: false, busy: false })
     hooks.cleanups.splice(0).forEach((cleanup) => cleanup())
     expect(api.cancelAIAuth).toHaveBeenCalledTimes(1)
+  })
+})
+
+describe('native services and custom protocols in the settings form', () => {
+  it('offers all six providers with editable model suggestions', () => {
+    const options = all(input('provider').props.children).filter(node => node.type === 'option').map(node => node.props.value)
+    expect(options).toEqual(['openai', 'anthropic', 'gemini', 'deepseek', 'openrouter', 'custom'])
+    change('provider', 'anthropic')
+    expect(input('model').props.value).toBe('claude-sonnet-4-5')
+    expect(input('url').props.value).toBe('https://api.anthropic.com')
+    expect(all(tree).filter(node => node.type === 'option').some(node => node.props.value === 'claude-haiku-4-5')).toBe(true)
+    change('model', 'my-future-claude-model')
+    expect(input('model').props.value).toBe('my-future-claude-model')
+  })
+
+  it('saves the custom protocol independently and permits keyless localhost configuration', async () => {
+    change('provider', 'custom')
+    change('url', 'http://localhost:11434/v1')
+    change('model', 'qwen3:8b')
+    change('protocol', 'openai')
+    expect(button('Save AI settings').props.disabled).toBe(false)
+    api.saveAISettings.mockImplementationOnce(async config => ({ ...value, provider: 'custom', profiles: { ...value.profiles, custom: { ...config, hasKey: false, status: 'untested' } } }))
+    click('Save AI settings')
+    await Promise.resolve(); render()
+    expect(api.saveAISettings).toHaveBeenLastCalledWith({ provider: 'custom', baseUrl: 'http://localhost:11434/v1', model: 'qwen3:8b', protocol: 'openai' })
+    expect(button('Test connection').props.disabled).toBe(false)
+    expect(api.testAIConnection).not.toHaveBeenCalled()
+    change('protocol', 'gemini')
+    expect(draft).toHaveBeenLastCalledWith({ dirty: true, busy: false })
+    expect(button('Test connection').props.disabled).toBe(true)
+  })
+
+  it('does not allow an unauthenticated remote gateway to appear ready', () => {
+    change('provider', 'custom')
+    change('url', 'https://gateway.example/v1')
+    change('model', 'gpt-4.1')
+    expect(button('Save AI settings').props.disabled).toBe(true)
+    expect(button('Test connection').props.disabled).toBe(true)
   })
 })

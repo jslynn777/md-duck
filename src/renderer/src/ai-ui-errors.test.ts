@@ -30,3 +30,17 @@ describe('AI error messages at the IPC boundary', () => {
     expect(translationError('ERR_BAD_KEY', 'en')).toContain('key is invalid')
   })
 })
+
+describe('native provider recovery messages', () => {
+  it.each([
+    ['ERR_BAD_REQUEST', '协议', 'protocol'],
+    ['ERR_CONTEXT', '容量', 'capacity'],
+    ['ERR_SAFETY', '服务商', 'provider'],
+    ['ERR_REFUSED', '未接受', 'declined'],
+    ['ERR_REGION', '地区', 'region'],
+    ['ERR_OVERLOADED', '繁忙', 'overloaded']
+  ])('explains %s in both UI languages', (code, zh, en) => {
+    expect(friendlyAIError(new Error(`Error invoking remote method 'ai:test': Error: ${code}`), 'zh')).toContain(zh)
+    expect(friendlyAIError(code, 'en')).toContain(en)
+  })
+})

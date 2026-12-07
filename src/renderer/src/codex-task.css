@@ -68,3 +68,6 @@
 .codex-question-input { width: 100%; border: 1px solid var(--line); border-radius: 4px; background: var(--paper); padding: 8px; font: 12px var(--sans); color: var(--ink); }
 @container reading (max-width: 740px) { .codex-toolbar .space-ai-entry > span { max-width: 94px; } }
 @media (prefers-reduced-motion: reduce) { .codex-toolbar .spin, .codex-task-panel .spin { animation: none; } }
+
+.agent-engine-choice { display: flex; align-items: center; gap: 12px; font-size: 13px; margin-bottom: 18px; }
+.agent-engine-choice select { flex: 1; min-width: 0; font: inherit; color: var(--ink); background: var(--paper); border: 1px solid var(--line-strong); border-radius: 6px; padding: 8px; }

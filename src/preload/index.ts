@@ -7,6 +7,7 @@ import type { LibraryChange, LibraryCommand } from '../shared/library'
 import type { DocumentChangeState } from '../shared/document-changes'
 import type { SpaceSummary } from '../shared/spaces'
 import type { CodexApprovalResponse, CodexTaskInput, CodexTaskSnapshot } from '../shared/codex-task'
+import type { SpaceAgentEngine } from '../shared/space-agent'
 
 type Opened = { state: AppState; openPath: string | null }
 
@@ -24,8 +25,8 @@ export type DuckApi = {
   getSpaceContext: (id: string, path?: string) => Promise<{ text: string; url: string }>
   onSpaces: (callback: (spaces: SpaceSummary[]) => void) => () => void
   onSpaceOverview: (callback: () => void) => () => void
-  getCodexTask: (spaceId: string) => Promise<CodexTaskSnapshot>
-  checkCodex: (spaceId: string) => Promise<CodexTaskSnapshot>
+  getCodexTask: (spaceId: string, engine?: SpaceAgentEngine) => Promise<CodexTaskSnapshot>
+  checkCodex: (spaceId: string, engine?: SpaceAgentEngine) => Promise<CodexTaskSnapshot>
   startCodexTask: (spaceId: string, input: CodexTaskInput) => Promise<CodexTaskSnapshot>
   resumeCodexTask: (spaceId: string, input: CodexTaskInput) => Promise<CodexTaskSnapshot>
   stopCodexTask: (spaceId: string) => Promise<CodexTaskSnapshot>
@@ -99,8 +100,8 @@ const api: DuckApi = {
   getSpaceContext: (id, path) => ipcRenderer.invoke('spaces:context', id, path),
   onSpaces: (callback) => subscribe('spaces:changed', callback),
   onSpaceOverview: (callback) => subscribe('spaces:overview', callback),
-  getCodexTask: (id) => ipcRenderer.invoke('codex:status', id),
-  checkCodex: (id) => ipcRenderer.invoke('codex:check', id),
+  getCodexTask: (id, engine) => ipcRenderer.invoke('codex:status', id, engine),
+  checkCodex: (id, engine) => ipcRenderer.invoke('codex:check', id, engine),
   startCodexTask: (id, input) => ipcRenderer.invoke('codex:start', id, input),
   resumeCodexTask: (id, input) => ipcRenderer.invoke('codex:resume', id, input),
   stopCodexTask: (id) => ipcRenderer.invoke('codex:stop', id),

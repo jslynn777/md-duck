@@ -11,13 +11,16 @@ import { createSpaceLaunchData, parseSpaceLaunchData, parseSpaceOpenUrl, parseSp
 import { createReaderSession, READER_CHANNELS, type ReaderSession } from './reader-session'
 import { readReaderSettings, type ReaderSettings } from './space-settings'
 import { createSettingsWriter, defaultUiLanguage } from './settings-store'
-import { createAIService } from './ai-service'
+import { createAIService, requestChat } from './ai-service'
+import { isAIConfigured } from '../shared/ai'
+import { createApiRevisionService } from './api-revision'
+import { createSpaceAgentRunner } from './space-agent-runner'
+import { isSpaceAgentEngine, type SpaceAgentEngine, type SpaceAgentRunner } from '../shared/space-agent'
 import { createStartup } from './startup'
 import { createStartupProbe } from './startup-probe'
 import { windowChrome } from './window-options'
 import { prepareExampleLibrary } from './example-library'
 import { resolveSourcePath } from './document-translation'
-import { createCodexRunner, type CodexRunner } from './codex-runner'
 import { snapshotCodexFiles } from './codex-file-snapshot'
 import type { CodexTaskInput, CodexApprovalResponse } from '../shared/codex-task'
 
@@ -42,7 +45,7 @@ const assets = createSpaceAssetRegistry()
 const assetScopes = new Map<string, string>()
 const sessions = new Map<string, Promise<ReaderSession>>()
 const readySessions = new Map<string, ReaderSession>()
-const codexRunners = new Map<string, CodexRunner>()
+const codexRunners = new Map<string, SpaceAgentRunner>()
 const startingTasks = new Set<string>()
 const mutatingSpaces = new Set<string>()
 const failedSessions = new Set<string>()
@@ -84,7 +87,8 @@ function recordFor(id: string) {
 function taskActive(id: string | null) {
   return !!id && (startingTasks.has(id) || !!codexRunners.get(id)?.busy())
 }
-async function codexFor(win: BrowserWindow, id: string) {
+async function codexFor(win: BrowserWindow, id: string, requestedEngine?: SpaceAgentEngine) {
+  if (requestedEngine !== undefined && !isSpaceAgentEngine(requestedEngine)) throw new Error('ERR_AGENT_ENGINE')
   if (quitting) throw new Error('ERR_CODEX_CLOSED')
   if (mutatingSpaces.has(id)) throw new Error('ERR_CODEX_BUSY')
   const record = recordFor(id)
@@ -93,9 +97,28 @@ async function codexFor(win: BrowserWindow, id: string) {
   let runner = codexRunners.get(id)
   if (runner?.isDisposed() && !runner.busy()) { codexRunners.delete(id); runner = undefined }
   if (runner && spaceRootKey(runner.status().root) !== spaceRootKey(record.root)) throw new Error('ERR_CODEX_ROOT_CHANGED')
+  const engine = requestedEngine ?? runner?.status().engine ?? 'codex'
+  if (runner && runner.status().engine !== engine) {
+    if (taskActive(id)) throw new Error('ERR_CODEX_BUSY')
+    await runner.dispose()
+    codexRunners.delete(id)
+    runner = undefined
+  }
   if (!runner) {
-    runner = createCodexRunner({ spaceId: id, root: record.root, appVersion: app.getVersion(),
-      storePath: join(userData, 'codex-tasks', `${id}.json`),
+    const session = sessionFor(win)
+    const revisionService = engine === 'codex' ? undefined : createApiRevisionService({
+      root: record.root,
+      request: (messages, signal) => {
+        if (!ai || !isAIConfigured(ai.state())) throw new Error('NO_KEY')
+        return requestChat(ai.credentials(), messages, { signal, maxTokens: 16000, timeoutMs: 180000 })
+      },
+      isAllowed: session.allowed,
+      notesFor: session.revisionNotes,
+      translationFor: session.revisionTranslation
+    })
+    runner = createSpaceAgentRunner({ engine, revisionService, spaceId: id, root: record.root, appVersion: app.getVersion(),
+      checkAPI: async () => { if (!ai || !isAIConfigured(ai.state())) throw new Error('NO_KEY') },
+      storePath: join(userData, 'codex-tasks', engine === 'codex' ? `${id}.json` : `${id}.${engine}.json`),
       snapshotFiles: () => snapshotCodexFiles(record.root),
       onDiagnostic: testProfile ? event => traceSpaceRuntime('codex-protocol', { spaceId: id, ...event }) : undefined,
       onChange: snapshot => {
@@ -394,15 +417,15 @@ guarded('spaces:context', async (win, _event, id: string, path?: string) => {
   return { text: spaceContextPrompt({ space: record, relativePath }, sessionFor(win).state().prefs.ui), url: spaceOpenUrl({ spaceId: id, relativePath }) }
 })
 
-guarded('codex:status', async (win, _event, id: string) => (await codexFor(win, id)).status())
-guarded('codex:check', async (win, _event, id: string) => (await codexFor(win, id)).check())
+guarded('codex:status', (win, _event, id: string, engine?: SpaceAgentEngine) => queueOperation(async () => (await codexFor(win, id, engine)).status()))
+guarded('codex:check', async (win, _event, id: string, engine?: SpaceAgentEngine) => { const runner = await queueOperation(() => codexFor(win, id, engine)); return runner.check() })
 for (const operation of ['start', 'resume'] as const) {
   guarded(`codex:${operation}`, async (win, _event, id: string, input: CodexTaskInput) => {
     // Serialize target validation with folder relocation, but keep stop responsive
     // while the app-server handshake or the model's first turn is pending.
     const runner = await queueOperation(async () => {
       if (quitting || taskActive(id)) throw new Error('ERR_CODEX_BUSY')
-      const runner = await codexFor(win, id)
+      const runner = await codexFor(win, id, input?.engine)
       if (sessionFor(win).busy()) throw new Error('LIBRARY_BUSY')
       startingTasks.add(id)
       return runner
@@ -609,9 +632,9 @@ app.on('before-quit', event => {
   }).then(() => { quitSaved = true; app.quit() }).catch(async error => {
     quitting = false
     const zh = defaults.ui === 'zh'
-    if (/ERR_CODEX/.test(String(error))) {
+    if (/ERR_CODEX|ERR_AGENT/.test(String(error))) {
       const result = await dialog.showMessageBox({ type: 'error',
-        message: zh ? '还不能确认 Codex 任务已经停止' : 'Codex task shutdown could not be confirmed',
+        message: zh ? '还不能确认 AI 任务已经停止' : 'AI task shutdown could not be confirmed',
         detail: zh ? '应用保持打开，已经写入的文章仍保留。可以返回任务面板检查，或重试停止后退出。' : 'The app remains open and saved article changes are preserved. Return to the task panel, or retry stopping before quitting.',
         buttons: zh ? ['返回应用', '重试停止并退出'] : ['Return to app', 'Retry stopping and quit'], defaultId: 0, cancelId: 0 })
       if (result.response === 1) app.quit()

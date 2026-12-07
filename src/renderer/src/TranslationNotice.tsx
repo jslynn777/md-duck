@@ -1,3 +1,4 @@
+import { isAIConfigured } from '../../shared/ai'
 import { useEffect, useRef, useState } from 'react'
 import { LoaderCircle, X } from 'lucide-react'
 import { AI_PRESETS, type AISettings } from '@shared/ai'
@@ -210,7 +211,7 @@ export function TranslationNotice({ sourcePath, documentId, documentVersion, has
       <p>{settings ? (zh ? `将使用 ${serviceName} · ${activeProfile?.model || ''}。` : `Using ${serviceName} · ${activeProfile?.model || ''}.`) : (zh ? '正在读取 AI 服务设置…' : 'Loading AI service settings…')}</p>
       <p>{zh ? '文章正文将发送到你选择的 AI 服务，费用从你的服务账户扣除。译文会另存为中文 Markdown 文件，保留原文。' : 'The article text will be sent to your selected AI service and billed to your account. The Chinese translation is saved as a separate Markdown file; the source is kept.'}</p>
       {task && task.completed > 0 && canContinue && <p>{zh ? `已保存 ${task.completed} 段的进度；使用相同服务和模型时可继续，更换服务或模型后会重新翻译。` : `${task.completed} sections are saved. The same service and model can resume; changing either starts a new translation.`}</p>}
-      <div className="ai-actions"><button type="button" className="ai-button ai-button-primary" onClick={() => void begin()} disabled={!!busy || !settings || !activeProfile?.hasKey}>{busy === 'start' && <LoaderCircle size={14} className="spin" />}{busy === 'start' ? (zh ? '正在开始…' : 'Starting…') : canContinue ? (zh ? '继续翻译' : 'Resume translation') : (zh ? '开始翻译' : 'Start translation')}</button><button type="button" className="ai-text-button" onClick={() => setConfirm(false)} disabled={!!busy}>{zh ? '取消' : 'Cancel'}</button></div>
+      <div className="ai-actions"><button type="button" className="ai-button ai-button-primary" onClick={() => void begin()} disabled={!!busy || !settings || !isAIConfigured(settings)}>{busy === 'start' && <LoaderCircle size={14} className="spin" />}{busy === 'start' ? (zh ? '正在开始…' : 'Starting…') : canContinue ? (zh ? '继续翻译' : 'Resume translation') : (zh ? '开始翻译' : 'Start translation')}</button><button type="button" className="ai-text-button" onClick={() => setConfirm(false)} disabled={!!busy}>{zh ? '取消' : 'Cancel'}</button></div>
     </div>}
   </aside>
 }
