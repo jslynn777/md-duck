@@ -1,8 +1,8 @@
-# MD Duck 免费测试版打包
+# MD Duck 0.2.0 本地开发版打包
 
-当前版本为 **0.1.0-beta.7**，目标是 **macOS Apple Silicon（arm64）和 Windows x64 免费测试版**。Mac 配置保留 ad-hoc 签名，未使用 Developer ID 签名、未提交 Apple 公证，也未启用 hardened runtime；Windows 未进行发布者签名。产物名称不带 `local-test`，公开前应完成对应版本的许可材料、打包与安装检查。用户安装说明见 [INSTALLING.md](INSTALLING.md)。
+当前项目版本为 **0.2.0**，本轮用于 **macOS Apple Silicon（arm64）本机开发验证与升级**。Windows x64 构建目标继续保留，但本文不表示已经生成、安装验证或公开发布 0.2.0 Windows 包，也不表示官网已更新。Mac 配置保留 ad-hoc 签名，未使用 Developer ID 签名、未提交 Apple 公证，也未启用 hardened runtime；Windows 未进行发布者签名。产物名称不带 `local-test`，公开前应完成对应版本的许可材料、打包与安装检查。用户安装说明见 [INSTALLING.md](INSTALLING.md)。
 
-本文记录现有命令与验证范围，不代表 DMG 挂载、安装或其他尚未完成的检查已经通过。命令均在项目根目录执行。
+本文记录现有命令与验证范围，不代表 DMG 挂载、安装或其他尚未完成的检查已经通过。0.2.0 使用不带 beta 的合法版本号，并不自动代表签名、公证或公开发布已完成。命令均在项目根目录执行。
 
 ## 准备与构建
 
@@ -12,6 +12,7 @@
 npm ci
 npm run typecheck
 npm test
+npm run verify:config
 ```
 
 当前锁定 `electron-builder` 为 `26.15.3`。语音由 `onnxruntime-node` 直接运行 Kokoro q8，音素引擎从固定版本 eSpeak 源码构建；原有五种声音保留。安装和构建应使用锁文件，不要手动删改锁文件来绕过原生模块错误。
@@ -37,8 +38,8 @@ npm run dist:mac
 `dist:mac` 同样先构建、核对神经朗读资源并生成严格第三方声明，随后打包 DMG/ZIP，并运行 `scripts/checksums.mjs`。当前版本的目标文件名是：
 
 ```text
-release/MD-Duck-0.1.0-beta.7-macOS-arm64.dmg
-release/MD-Duck-0.1.0-beta.7-macOS-arm64.zip
+release/MD-Duck-0.2.0-macOS-arm64.dmg
+release/MD-Duck-0.2.0-macOS-arm64.zip
 release/SHA256SUMS
 ```
 
@@ -52,7 +53,7 @@ npm run verify:speech
 npm run verify:startup:mac
 ```
 
-- `verify:mac` 检查应用版本标识、主进程与界面文件、示例图片、IPA 数据与许可文件、arm64 ONNX 原生模块、应用标识，以及 `codesign --verify --deep --strict`。还会检查应用归档中是否误带若干用户资料和开发产物目录。签名校验成功只说明本机 ad-hoc 签名完整，不等于 Developer ID 签名或 Apple 公证。
+- `verify:mac` 检查版本号为有效 SemVer（兼容 `0.2.0` 与 `0.1.0-beta.10` 等预发布号）且与项目版本完全一致，再检查主进程与界面文件、示例图片、IPA 数据与许可文件、arm64 ONNX 原生模块、应用标识，以及 `codesign --verify --deep --strict`。还会检查应用归档中是否误带若干用户资料和开发产物目录。签名校验成功只说明本机 ad-hoc 签名完整，不等于 Developer ID 签名或 Apple 公证。
 - `verify:speech` 使用打包后应用自己的 Electron 运行时和依赖，检查 ONNX CPU 推理、来源固定的音素引擎与五份 Kokoro 声音资源。它禁止网络请求、不读取应用资料目录、不下载语音模型；此项检查不包含完整语音合成、工作进程 IPC 或扬声器播放。
 - `verify:startup:mac` 使用自动创建的独立资料目录连续启动三次，检查窗口显示、界面加载、资料初始化及原文/译文恢复，然后只清理自己的测试进程和目录。
 
@@ -81,12 +82,22 @@ shasum -a 256 -c SHA256SUMS
 
 应用结构检查、压缩包校验和检查、DMG 挂载与安装后启动是不同的验证步骤。后两者需要针对最终产物单独记录，不能仅根据源码测试或 `.app` 检查推断已经完成。
 
+## 本机替换与数据保留
+
+本轮只更新已安装的 Mac 程序。先退出 MD Duck，备份当前 `.app` 和实际应用数据目录，再替换当前实际安装位置的 `MD Duck.app`（常见于 `/Applications/` 或 `~/Applications/`），不要另建一个会混淆版本的副本；不要用卸载清理工具删除应用资料。应用数据目录中包括空间配置、`application-preferences.json`、加密 AI 设置、草稿和缓存。文章库位于用户选择的本地目录，还应保留原稿、译文、图片和隐藏的 `.review/`、`.mdduck/`；不能只备份应用包来代替资料备份。
+
+0.2.0 的空间入口在左侧栏顶部，侧栏收起时在左上角。批注、AI 任务和单词使用同一工作抽屉。空间任务可选 Codex CLI、Claude Code CLI、Gemini CLI 和内置 API；预览审批、停止与对应引擎的权限机制继续保留。
+
+双语显示依次使用强锚点／有效内容指纹、结构推断、独立双栏回退。结构推断本身不写文件；「锁定当前配对」需要预览并确认后才写入块标记和映射。界面语言、主题、字体、字号、行距、栏宽、声音与语速为全局偏好；当前文章、阅读位置、阅读模式、对照形态和侧栏排序仍按空间保存。
+
+安装后核对原文章库、空间列表、批注、词汇、AI 设置与阅读位置，并核对运行中的可执行文件路径和版本。保留本轮备份供回退；已运行新版本后的资料应单独保留，不把旧备份直接覆盖到新的文章修改上。本机安装结果记录在本次实际验收报告中，不从本文推断成功。
+
 ## 使用独立资料目录启动
 
 通过 `MD_DUCK_PROFILE_DIR` 指定独立资料目录，可以检查首次启动而不读取日常使用的应用配置。路径必须是绝对路径，不能是文件系统根目录；程序会创建该目录。
 
 ```bash
-MD_DUCK_PROFILE_DIR="/tmp/md-duck-beta-profile" \
+MD_DUCK_PROFILE_DIR="/tmp/md-duck-0.2.0-profile" \
   "release/mac-arm64/MD Duck.app/Contents/MacOS/MD Duck"
 ```
 
@@ -130,7 +141,7 @@ node scripts/collect-notices.mjs --release-strict
 node scripts/verify-neural-sources.mjs --archives third-party/source-archives/
 ```
 
-`MD-Duck-0.1.0-beta.7-Corresponding-Source.tar.gz` 将版本源码与第三方材料合并，`third-party/source-archives/` 包含固定的 `ephone-js-4f6d246.tar.gz`、`emscripten-3.1.64.tar.gz` 和原始 `kokoro-js-1.2.1.tgz`。资源检查核对生成资源及 ephone/Emscripten 源归档；各材料的来源与交付范围见审计。维护者要重建引擎时，需要 Docker 支持 `linux/amd64`，构建脚本使用 `SOURCE.json` 中固定 digest 的官方 Emscripten 镜像：
+公开分发时应生成 `MD-Duck-0.2.0-Corresponding-Source.tar.gz`，合并对应版本源码与第三方材料，并在 `third-party/source-archives/` 中附上固定的 `ephone-js-4f6d246.tar.gz`、`emscripten-3.1.64.tar.gz` 和原始 `kokoro-js-1.2.1.tgz`。资源检查核对生成资源及 ephone/Emscripten 源归档；各材料的来源与交付范围见审计。维护者要重建引擎时，需要 Docker 支持 `linux/amd64`，构建脚本使用 `SOURCE.json` 中固定 digest 的官方 Emscripten 镜像：
 
 ```bash
 node scripts/build-phonemizer.mjs \
@@ -139,9 +150,9 @@ node scripts/build-phonemizer.mjs \
 
 `--verify` 在临时目录编译，核对引擎和英语数据的实际字节，不改写项目中已提交的资源。省略 `--verify` 才会在核对通过后更新生成文件。具体上游版本、构建修改和许可正文见 [引擎来源清单](src/main/kokoro-runtime-phonemizer/SOURCE.json)及[第三方发布核对](docs/THIRD-PARTY-RELEASE-AUDIT.md)。
 
-项目自有代码和文档采用 GPL-3.0-or-later，见 [LICENSE](LICENSE) 与 [NOTICE](NOTICE)。公开前应完成第三方授权、声明与对应源码核对，并针对最终产物验证安装、首次启动和数据恢复。官网在有可公开分发的真实文件与地址前保持 `preparing`。Developer ID 签名和公证为后续可选发行工作；本轮命令不自动上传安装包。
+项目自有代码和文档采用 GPL-3.0-or-later，见 [LICENSE](LICENSE) 与 [NOTICE](NOTICE)。公开前应完成第三方授权、声明与对应源码核对，并针对最终产物验证安装、首次启动和数据恢复。本次本机升级不会修改官网下载文件或发布状态；公开分发需另行完成对应源码与安装包的交付检查。Developer ID 签名和公证为后续可选发行工作；本轮命令不自动上传安装包。
 
-历史的 [beta.1 安装报告](release/INSTALL-TEST-REPORT.md) 仅对应当时产物。beta.2 的结果保存在 `release-prep-20261005/`，beta.3 保存在 `release-prep-20261010/`，beta.4 保存在 `release-prep-20261010-windows/`。beta.6 的记录保存在 `release-prep-20261016-beta6/`。beta.7 重新打包后，需要核对本轮的实际文件、校验值和报告。
+历史的 [beta.1 安装报告](release/INSTALL-TEST-REPORT.md) 仅对应当时产物。beta.2 的结果保存在 `release-prep-20261005/`，beta.3 保存在 `release-prep-20261010/`，beta.4 保存在 `release-prep-20261010-windows/`。beta.6 的记录保存在 `release-prep-20261016-beta6/`。这些历史记录不能替代 0.2.0 本轮的实际文件、校验值、启动和安装报告。
 
 ## Windows x64 构建与检查
 
@@ -160,8 +171,8 @@ npm run verify:startup:win
 `dist:win` 生成 NSIS 安装程序、portable 可执行文件和 SHA256SUMS，全部禁用自动发布，未签 Windows 发布者证书。运行时携带 Windows x64 的 ONNX 与同一套源码构建的音素引擎，排除其他平台的二进制；声明生成器核对本平台已安装依赖及固定来源记录。当前目标文件名为：
 
 ```text
-release/MD-Duck-0.1.0-beta.7-Windows-x64-Setup.exe
-release/MD-Duck-0.1.0-beta.7-Windows-x64-Portable.exe
+release/MD-Duck-0.2.0-Windows-x64-Setup.exe
+release/MD-Duck-0.2.0-Windows-x64-Portable.exe
 ```
 
 - `verify:win` 检查版本、资源、私有数据排除、PE x64 架构、ONNX 原生依赖，以及安装程序和 portable 中的 payload 一致性。
@@ -174,6 +185,6 @@ release/MD-Duck-0.1.0-beta.7-Windows-x64-Portable.exe
 
 ONNX 的 Windows 二进制依赖 Microsoft Visual C++ v14 x64 运行库。`verify:win` 报告应用目录内的四个相关 DLL，但不把缺失作为包完整性失败；runner 自带开发工具，朗读依赖检查通过不能证明未安装运行库的全新电脑也可朗读。安装说明中的 [微软官方运行库指引](https://learn.microsoft.com/zh-cn/cpp/windows/latest-supported-vc-redist?view=msvc-170) 属于可选朗读的前置条件，程序不自动安装第三方运行库。
 
-beta.5 不再以 Transformers 或 sharp/libvips 作为运行依赖。对应旧版本的依赖检查和许可材料不能直接代替新包验收；以最终安装包中的生产依赖与来源清单为准。官网提供 Mac DMG 与 Windows Setup 入口，ZIP 与 Portable 的构建存在不代表其安装/启动检查已通过。
+beta.5 不再以 Transformers 或 sharp/libvips 作为运行依赖。对应旧版本的依赖检查和许可材料不能直接代替新包验收；以最终安装包中的生产依赖与来源清单为准。官网上的旧版下载入口不代表 0.2.0 已发布；ZIP 与 Portable 的构建存在也不代表其安装/启动检查已通过。
 
 Linux、Intel Mac 和 Windows ARM 当前不在打包目标中。增加目标前需要在对应环境安装原生依赖、核对第三方材料并验证文件读写、图片、批注及朗读。

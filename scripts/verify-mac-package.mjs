@@ -4,6 +4,7 @@ import { existsSync, readFileSync, readdirSync } from 'node:fs'
 import { resolve, join } from 'node:path'
 import { createRequire } from 'node:module'
 import { verifyNeuralPackage } from './verify-neural-package.mjs'
+import { verifyPackageVersion } from './package-version.mjs'
 
 const require = createRequire(import.meta.url)
 const { listPackage, extractFile } = require('@electron/asar')
@@ -15,8 +16,7 @@ const files = listPackage(asar)
 const metadata = JSON.parse(extractFile(asar, 'package.json').toString())
 const expected = JSON.parse(readFileSync(resolve('package.json'), 'utf8'))
 assert.equal(metadata.name, 'md-duck')
-assert.equal(metadata.version, expected.version, 'The package must match the current project version')
-assert(metadata.version.includes('beta'), 'The package should identify a beta version')
+verifyPackageVersion(metadata.version, expected.version)
 assert.equal(metadata.license, 'GPL-3.0-or-later')
 for (const name of ['LICENSE', 'NOTICE', 'INSTALLING.md']) {
   assert.equal(readFileSync(join(resources, name), 'utf8'), readFileSync(resolve(name), 'utf8'), `Packaged ${name} must match its source`)

@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict'
 import { verifyNeuralPackage } from './verify-neural-package.mjs'
+import { verifyPackageVersion } from './package-version.mjs'
 import { spawnSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import { createRequire } from 'node:module'
@@ -60,7 +61,7 @@ async function locate(directory, name) {
 }
 
 assert.equal(metadata.name, 'md-duck')
-assert.equal(metadata.version, expected.version, 'The package must match the project version')
+verifyPackageVersion(metadata.version, expected.version)
 assert.equal(metadata.license, 'GPL-3.0-or-later')
 assert.equal(peMachine(join(app, 'MD Duck.exe')), 0x8664, 'The application executable must be Windows x64')
 for (const name of ['LICENSE', 'NOTICE', 'INSTALLING.md']) {
