@@ -2,7 +2,7 @@ import { unified } from 'unified'
 import remarkParse from 'remark-parse'
 import remarkGfm from 'remark-gfm'
 import type { ParsedDoc } from './markdown'
-import { alignTranslatedBlocks, translationContentHash } from './translation-alignment'
+import { alignTranslatedBlocks, inspectTranslationAlignment, isTranslationAlignment } from './translation-alignment'
 import type { TranslationAlignment } from './translation'
 import type { Block, Lang } from './types'
 
@@ -31,7 +31,10 @@ export type PairingIssue = {
 
 export type PairingReport = {
   status: 'missing-companion' | 'unmarked' | 'unmatched' | 'partial' | 'complete'
-  method: 'markers' | 'translation-sidecar' | 'none'
+  method: 'markers' | 'translation-sidecar' | 'structural' | 'none'
+  /** Confirmed by existing IDs or valid persisted fingerprints, not inferred from shape. */
+  lockedPairs?: number
+  structuralPairs?: number
   totalSource: number
   totalZh: number
   pairedSource: number
@@ -111,7 +114,7 @@ export function inspectPairing(input: PairingInput): PairingReport {
       pairedSource: 0, pairedZh: 0, independent: true, sidecar, issues }
   }
   const current = alignTranslatedBlocks(input.source.blocks, input.zh.blocks, input.sourceText,
-    input.zhText, alignmentSchema(input.alignment) ? input.alignment : null)
+    input.zhText, isTranslationAlignment(input.alignment) ? input.alignment : null)
 
   const markerPairs: Array<{ id: string; left: Descriptor; right: Descriptor }> = []
   const unique = (index: Map<string, Marker[]>, id: string) => {
@@ -149,51 +152,46 @@ export function inspectPairing(input: PairingInput): PairingReport {
     }
   }
 
-  let method: PairingReport['method'] = source.markers.length || target.markers.length ? 'markers' : 'none'
-  let paired = goodRootPairs.size
-  if (sidecar === 'valid' && current.rows.every((row) => row.key.startsWith('t:')) && current.rows.length > 0) {
+  const sidecarRows = current.rows.filter(row => row.key.startsWith('t:') && row.alignment === 'locked')
+  const structuralRows = current.rows.filter(row => row.alignment === 'structural' && row.source && row.zh && sameStructure(row.source, row.zh))
+  let method: PairingReport['method'] = source.markers.length || target.markers.length ? 'markers' : structuralRows.length ? 'structural' : 'none'
+  let locked = goodRootPairs.size
+  if (sidecarRows.length > 0) {
     method = 'translation-sidecar'
-    paired = 0
-    current.rows.forEach((row, index) => {
-      if (row.source && row.zh && sameStructure(row.source, row.zh)) paired += 1
-      else if (!issues.some((issue) => issue.kind === 'block-shape' && issue.source?.blockKey === row.source?.key)) {
-        add('block-shape', descriptorLocation(source, source.roots[index]), descriptorLocation(target, target.roots[index]))
+    sidecarRows.forEach(row => {
+      if (row.source && row.zh && sameStructure(row.source, row.zh)) locked += 1
+      else if (!issues.some(issue => issue.kind === 'block-shape' && issue.source?.blockKey === row.source?.key)) {
+        const left = source.roots.find(root => root.block === row.source), right = target.roots.find(root => root.block === row.zh)
+        add('block-shape', left ? descriptorLocation(source, left) : undefined, right ? descriptorLocation(target, right) : undefined)
       }
     })
-  } else if (method === 'markers') {
+  }
+  if (source.markers.length || target.markers.length) {
+    const coveredSource = new Set(sidecarRows.map(row => row.source?.key)), coveredTarget = new Set(sidecarRows.map(row => row.zh?.key))
     for (const scan of [source, target]) {
       for (const descriptor of scan.roots) {
-        if (!descriptor.marker) {
+        if (!descriptor.marker && !(scan.side === 'source' ? coveredSource : coveredTarget).has(descriptor.block?.key)) {
           const location = descriptorLocation(scan, descriptor)
           add('unmarked-block', scan.side === 'source' ? location : undefined, scan.side === 'zh' ? location : undefined)
         }
       }
     }
   }
+  const paired = locked + structuralRows.length
   const fullyCovered = paired > 0 && paired === source.roots.length && paired === target.roots.length
   const structuralProblem = issues.some((issue) => !['stale-sidecar', 'invalid-sidecar'].includes(issue.kind))
-  const status = fullyCovered && !structuralProblem ? 'complete' : paired > 0 ? 'partial' :
-    method === 'none' ? 'unmarked' : 'unmatched'
+  const status = method === 'structural' || method === 'none' ? 'unmarked' : fullyCovered && locked === paired && !structuralProblem ? 'complete' : paired > 0 ? 'partial' : 'unmatched'
   return { status, method, totalSource: source.roots.length, totalZh: target.roots.length,
-    pairedSource: paired, pairedZh: paired, independent: current.independent, sidecar,
+    pairedSource: paired, pairedZh: paired, lockedPairs: locked, structuralPairs: structuralRows.length, independent: current.independent, sidecar,
     issues: issues.sort((a, b) => (a.source?.line ?? a.zh?.line ?? 0) - (b.source?.line ?? b.zh?.line ?? 0) || a.id.localeCompare(b.id)) }
 }
 
 function sidecarState(input: PairingInput): PairingReport['sidecar'] {
   if (input.alignmentState === 'stale' || input.alignmentState === 'invalid') return input.alignmentState
-  const alignment = input.alignment
-  if (!alignment) return input.alignmentState === 'valid' ? 'invalid' : 'absent'
-  if (!alignmentSchema(alignment)) return 'invalid'
-  if (alignment.sourceHash !== translationContentHash(input.sourceText) ||
-      alignment.targetHash !== translationContentHash(input.zhText ?? '')) return 'stale'
-  if (!input.zh) return 'invalid'
-  const paired = alignTranslatedBlocks(input.source.blocks, input.zh.blocks, input.sourceText, input.zhText ?? '', alignment)
-  return !paired.independent && paired.rows.length > 0 && paired.rows.every((row) => row.key.startsWith('t:')) ? 'valid' : 'invalid'
-}
-
-function alignmentSchema(alignment: TranslationAlignment | null | undefined): alignment is TranslationAlignment {
-  return !!alignment && typeof alignment.sourceHash === 'string' && typeof alignment.targetHash === 'string' &&
-    Array.isArray(alignment.pairs) && alignment.pairs.every((pair) => !!pair && typeof pair.sourceKey === 'string' && typeof pair.targetKey === 'string')
+  if (!input.alignment) return input.alignmentState === 'valid' ? 'invalid' : 'absent'
+  if (!input.zh) return isTranslationAlignment(input.alignment) ? 'stale' : 'invalid'
+  return inspectTranslationAlignment(input.source.blocks, input.zh.blocks, input.sourceText,
+    input.zhText ?? '', input.alignment).state
 }
 
 function markerIndex(scan: Scan) {

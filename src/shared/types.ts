@@ -6,6 +6,7 @@ export type NoteStatus = 'open' | 'outdated' | 'orphaned' | 'resolved'
 export type Lang = 'source' | 'zh'
 export type UiLang = 'en' | 'zh'
 export type ReadMode = 'source' | 'zh' | 'bilingual'
+export type BilingualLayout = 'parallel' | 'interleaved' | 'reveal'
 export type SidebarTab = 'files' | 'outline'
 export type LibrarySort = 'name-asc' | 'name-desc' | 'title' | 'manual'
 export type VoiceId = 'af_heart' | 'af_bella' | 'am_michael' | 'bf_emma' | 'bm_george'
@@ -27,6 +28,9 @@ export type Block = {
   depth: number
   text: string
   source: string
+  /** Absolute UTF-16 source range, including frontmatter offset. */
+  sourceStart?: number
+  sourceEnd?: number
   marker?: string
   checked?: boolean | null
   lang?: string
@@ -41,6 +45,8 @@ export type AlignRow = {
   key: string
   source?: Block
   zh?: Block
+  alignment?: 'locked' | 'structural' | 'unpaired'
+  confidence?: number
 }
 
 export type Note = {
@@ -76,6 +82,7 @@ export type FileMenuResult = {
 export type Preferences = {
   fontSize: number
   mode: ReadMode
+  bilingualLayout?: BilingualLayout
   sidebar: boolean
   sidebarTab: SidebarTab
   librarySort?: LibrarySort

@@ -53,7 +53,7 @@ export async function discoverAgentExecutable(engine: CliEngine, options: Pick<C
 
 export function cliErrorCode(error: unknown): string {
   const value = error instanceof Error ? error.message : String(error)
-  if (/^(?:ERR_(?:AGENT|REVISION|CODEX)_[A-Z_]+|NO_KEY|ERR_(?:BAD_KEY|NO_CREDIT|MODEL|RATE_LIMIT|TIMEOUT|CANCELLED|NETWORK|CONFIG|BAD_RESPONSE|NO_TEXT|TRUNCATED|STORAGE))$/.test(value)) return value
+  if (/^(?:ERR_(?:AGENT|REVISION|CODEX)_[A-Z_]+|REVIEW_(?:PATH_UNSAFE|STORAGE_BUSY)|NO_KEY|ERR_(?:BAD_REQUEST|CONTEXT|SAFETY|REFUSED|REGION|OVERLOADED|BAD_KEY|NO_CREDIT|MODEL|RATE_LIMIT|TIMEOUT|CANCELLED|NETWORK|CONFIG|BAD_RESPONSE|NO_TEXT|TRUNCATED|STORAGE))$/.test(value)) return value
   if (/auth|login|log in|sign in|api.?key|credential|401|403/i.test(value)) return 'ERR_AGENT_LOGIN_REQUIRED'
   if (/quota|credit|429|rate.?limit/i.test(value)) return 'ERR_RATE_LIMIT'
   if (/unknown (?:argument|option)|unrecognized|invalid argument/i.test(value)) return 'ERR_AGENT_UNSUPPORTED'

@@ -1,5 +1,5 @@
 import { createContext, Fragment, useContext, useEffect, useId, useRef } from 'react'
-import { Volume2, Pause, MessageSquarePlus, Languages } from 'lucide-react'
+import { Volume2, Pause, MessageSquarePlus, Languages, RefreshCw, Sparkles } from 'lucide-react'
 import type { Block, Inline, Note } from '@shared/types'
 import { splitWords, wordKey } from '@shared/words'
 import { useT, useUi } from './i18n'
@@ -89,6 +89,8 @@ type BlockProps = {
   onSpeak?: (block: Block) => void
   onAnnotate: (block: Block) => void
   onTranslate: (block: Block) => void
+  onRetranslate?: (block: Block) => void
+  onPolish?: (block: Block) => void
   learn?: LearnProps
 }
 
@@ -122,6 +124,8 @@ export function BlockView(props: BlockProps) {
           <Languages size={15} />
         </button>
       )}
+      {props.onRetranslate && <button title={ui === 'zh' ? '重新翻译此段' : 'Retranslate paragraph'} aria-label={ui === 'zh' ? '重新翻译此段' : 'Retranslate paragraph'} onClick={() => props.onRetranslate?.(block)}><RefreshCw size={15} /></button>}
+      {props.onPolish && <button title={ui === 'zh' ? '润色此段译文' : 'Polish translation'} aria-label={ui === 'zh' ? '润色此段译文' : 'Polish translation'} onClick={() => props.onPolish?.(block)}><Sparkles size={15} /></button>}
       <button title={tr('noteBlock')} aria-label={tr('noteBlock')} onMouseDown={(e) => e.preventDefault()} onClick={() => props.onAnnotate(block)}>
         <MessageSquarePlus size={15} />
       </button>

@@ -2,6 +2,8 @@ import { contextBridge, ipcRenderer, webUtils } from 'electron'
 import type { AppState, DocUpdate, FileMenuResult, LearnedWord, LibraryEntry, ModelCatalog, Note, NotesResult, OpenedDocument, Preferences, ReviewCandidate, SpeechEvent } from '../shared/types'
 import type { DictionaryResult, WordExplanation } from '../shared/word-help'
 import type { AIConfigInput, AISettings } from '../shared/ai'
+import type { TranslationPreview, TranslationUpdateInput } from '../shared/translation-update'
+import type { AlignmentLockPreview, AlignmentLockResult } from '../shared/alignment-lock'
 import type { TranslationInfo, TranslationState } from '../shared/translation'
 import type { LibraryChange, LibraryCommand } from '../shared/library'
 import type { DocumentChangeState } from '../shared/document-changes'
@@ -49,6 +51,10 @@ export type DuckApi = {
   testAIConnection: () => Promise<AISettings>
   connectOpenRouter: () => Promise<AISettings>
   cancelAIAuth: () => Promise<void>
+  previewTranslation: (path: string, input: TranslationUpdateInput, documentId?: string) => Promise<TranslationPreview>
+  applyTranslationPreview: (path: string, previewId: string, documentId?: string) => Promise<TranslationInfo>
+  previewAlignmentLock: (path: string, documentId?: string) => Promise<AlignmentLockPreview>
+  applyAlignmentLock: (path: string, previewId: string, documentId?: string) => Promise<AlignmentLockResult>
   getTranslationInfo: (path: string) => Promise<TranslationInfo>
   startTranslation: (path: string, documentId?: string) => Promise<TranslationState>
   stopTranslation: (path: string) => Promise<TranslationState>
@@ -124,6 +130,10 @@ const api: DuckApi = {
   testAIConnection: () => ipcRenderer.invoke('ai:test'),
   connectOpenRouter: () => ipcRenderer.invoke('ai:connect'),
   cancelAIAuth: () => ipcRenderer.invoke('ai:cancel-auth'),
+  previewTranslation: (path, input, documentId) => ipcRenderer.invoke('translation:preview', path, input, documentId),
+  applyTranslationPreview: (path, previewId, documentId) => ipcRenderer.invoke('translation:apply', path, previewId, documentId),
+  previewAlignmentLock: (path, documentId) => ipcRenderer.invoke('alignment:preview', path, documentId),
+  applyAlignmentLock: (path, previewId, documentId) => ipcRenderer.invoke('alignment:apply', path, previewId, documentId),
   getTranslationInfo: (path) => ipcRenderer.invoke('translation:info', path),
   startTranslation: (path, documentId) => ipcRenderer.invoke('translation:start', path, documentId),
   stopTranslation: (path) => ipcRenderer.invoke('translation:stop', path),

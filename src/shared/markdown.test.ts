@@ -137,10 +137,11 @@ describe('alignBlocks', () => {
     expect(ids.indexOf('items|-')).toBeLessThan(ids.indexOf('photo|photo'))
   })
 
-  it('does not pair unmarked documents by paragraph order', () => {
+  it('provisionally pairs compatible unmarked documents without claiming locked IDs', () => {
     const aligned = alignBlocks(parseDocument('One.\n\nTwo.\n', 'a').blocks, parseDocument('一。\n\n二。\n', 'b').blocks)
-    expect(aligned.independent).toBe(true)
-    expect(aligned.rows).toEqual([])
+    expect(aligned.independent).toBe(false)
+    expect(aligned.rows).toHaveLength(2)
+    expect(aligned.rows.every(row => row.alignment === 'structural' && row.source?.id === null && row.zh?.id === null)).toBe(true)
   })
 })
 

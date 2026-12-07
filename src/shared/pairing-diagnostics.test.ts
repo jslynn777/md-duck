@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { alignBlocks, parseDocument } from './markdown'
 import { inspectPairing, type PairingInput } from './pairing-diagnostics'
-import { alignTranslatedBlocks, translationContentHash } from './translation-alignment'
+import { alignTranslatedBlocks, createTranslationAlignment, translationContentHash } from './translation-alignment'
 import type { TranslationAlignment } from './translation'
 
 function input(sourceText: string, zhText: string | null, alignment?: TranslationAlignment): PairingInput {
@@ -22,7 +22,7 @@ describe('whole-document pairing diagnostics', () => {
     })
     expect(inspectPairing(input('Text.', '   '))).toMatchObject({ status: 'missing-companion' })
     expect(inspectPairing(input('One.\n\nTwo.', '一。\n\n二。'))).toMatchObject({
-      status: 'unmarked', method: 'none', pairedSource: 0, pairedZh: 0, independent: true, issues: []
+      status: 'unmarked', method: 'structural', pairedSource: 2, pairedZh: 2, lockedPairs: 0, structuralPairs: 2, independent: false, issues: []
     })
   })
 
@@ -30,7 +30,7 @@ describe('whole-document pairing diagnostics', () => {
     const report = inspectPairing(input('<!-- block:a -->\n\n# Heading\n\n<!-- block:b -->\n\nText.',
       '<!-- block:a -->\n\n# 标题\n\n<!-- block:b -->\n\n段落。'))
     expect(report).toEqual({ status: 'complete', method: 'markers', totalSource: 2, totalZh: 2,
-      pairedSource: 2, pairedZh: 2, independent: false, sidecar: 'absent', issues: [] })
+      pairedSource: 2, pairedZh: 2, lockedPairs: 2, structuralPairs: 0, independent: false, sidecar: 'absent', issues: [] })
   })
 
   it('checks content after the first good pair instead of stopping early', () => {
@@ -59,7 +59,7 @@ describe('whole-document pairing diagnostics', () => {
     const data = input('<!-- block:a -->\n\nFirst.\n\nNo marker.\n\n<!-- block:source-only -->\n\nLast.',
       '<!-- block:a -->\n\n第一。\n\n<!-- block:zh-only -->\n\n最后。')
     const report = inspectPairing(data)
-    expect(report).toMatchObject({ status: 'partial', pairedSource: 1, pairedZh: 1, totalSource: 3, totalZh: 2 })
+    expect(report).toMatchObject({ status: 'partial', pairedSource: 2, pairedZh: 2, lockedPairs: 1, structuralPairs: 1, totalSource: 3, totalZh: 2 })
     expect(report.issues.map((issue) => issue.kind)).toEqual(['unmarked-block', 'unmatched-marker', 'unmatched-marker'])
     expect(report.issues.find((issue) => issue.kind === 'unmarked-block')).toMatchObject({ severity: 'info',
       source: { side: 'source', blockKey: data.source.blocks[1].key, line: 5, endLine: 5 } })
@@ -130,24 +130,24 @@ describe('whole-document pairing diagnostics', () => {
   it('does not mistake marker examples in code or YAML for pairing declarations', () => {
     const source = '---\ntitle: "<!-- block:yaml -->"\n---\n\n```md\n<!-- block:example -->\n```\n\nUse `<!-- block:inline-code -->` here.'
     expect(inspectPairing(input(source, '```md\n<!-- block:example -->\n```\n\n代码示例。'))).toMatchObject({
-      status: 'unmarked', method: 'none', issues: [] })
+      status: 'unmarked', method: 'structural', lockedPairs: 0, issues: [] })
   })
 
   it('accepts already verified versioned pairs without demanding new markers', () => {
     const source = '# Heading\n\nParagraph.'
     const zh = '# 标题\n\n段落。'
     expect(inspectPairing(input(source, zh, sidecar(source, zh)))).toEqual({ status: 'complete', method: 'translation-sidecar',
-      totalSource: 2, totalZh: 2, pairedSource: 2, pairedZh: 2, independent: false, sidecar: 'valid', issues: [] })
+      totalSource: 2, totalZh: 2, pairedSource: 2, pairedZh: 2, lockedPairs: 2, structuralPairs: 0, independent: false, sidecar: 'valid', issues: [] })
   })
 
-  it('distinguishes stale and invalid sidecars without fabricating positional pairing', () => {
+  it('distinguishes stale and invalid sidecars while labeling fallback pairs as inferred', () => {
     const source = '# Heading\n\nParagraph.'
     const zh = '# 标题\n\n段落。'
     const alignment = sidecar(source, zh)
     expect(inspectPairing(input(source + '\n\nChanged.', zh, alignment))).toMatchObject({ status: 'unmarked',
-      pairedSource: 0, independent: true, sidecar: 'stale', issues: [expect.objectContaining({ kind: 'stale-sidecar' })] })
+      pairedSource: 2, lockedPairs: 0, structuralPairs: 2, independent: false, sidecar: 'stale', issues: [expect.objectContaining({ kind: 'stale-sidecar' })] })
     expect(inspectPairing(input(source, zh, { ...alignment, pairs: [{ sourceKey: 'missing', targetKey: 'missing' }] }))).toMatchObject({
-      status: 'unmarked', pairedSource: 0, independent: true, sidecar: 'invalid', issues: [expect.objectContaining({ kind: 'invalid-sidecar' })] })
+      status: 'unmarked', pairedSource: 2, lockedPairs: 0, structuralPairs: 2, independent: false, sidecar: 'invalid', issues: [expect.objectContaining({ kind: 'invalid-sidecar' })] })
     expect(inspectPairing({ ...input(source, zh), alignmentState: 'stale' })).toMatchObject({ sidecar: 'stale' })
     expect(inspectPairing({ ...input(source, zh), alignmentState: 'invalid' })).toMatchObject({ sidecar: 'invalid' })
     const staleIssue = inspectPairing(input(source + '\nChanged.', zh, alignment)).issues[0]
@@ -187,5 +187,23 @@ describe('whole-document pairing diagnostics', () => {
     const zh = '- 外层'
     expect(inspectPairing(input(source, zh, sidecar(source, zh)))).toMatchObject({ sidecar: 'valid',
       status: 'unmatched', pairedSource: 0, independent: false, issues: [expect.objectContaining({ kind: 'block-shape' })] })
+  })
+})
+
+
+describe('provisional pairing diagnostics', () => {
+  it('distinguishes partially recovered v2 locks from structural fallback', () => {
+    const left = '# Guide\n\nOriginal paragraph.\n\nFinal paragraph.'
+    const right = '# 指南\n\n原有段落。\n\n最后一段。'
+    const alignment = createTranslationAlignment(left, right)
+    const result = inspectPairing(input(left.replace('Original paragraph.', 'Revised paragraph.'), right, alignment))
+    expect(result).toMatchObject({ status: 'partial', method: 'translation-sidecar', sidecar: 'valid',
+      pairedSource: 3, lockedPairs: 2, structuralPairs: 1, independent: false, issues: [] })
+  })
+
+  it('reports independent fallback without claiming a guessed pair was verified', () => {
+    const left = Array.from({ length: 10 }, (_, i) => `Paragraph ${i}.`).join('\n\n')
+    const result = inspectPairing(input(left, '只有一段。'))
+    expect(result).toMatchObject({ independent: true, status: 'unmarked', lockedPairs: 0, structuralPairs: 1 })
   })
 })

@@ -1,9 +1,11 @@
 import { useEffect, useId, useRef, useState } from 'react'
 import { AArrowDown, AArrowUp, Type } from 'lucide-react'
-import { useT } from './i18n'
+import { useT, useUi } from './i18n'
+import type { BilingualLayout } from '../../shared/types'
 
-export function ReadingOptions({ fontSize, onChange }: { fontSize: number; onChange: (size: number) => void }) {
+export function ReadingOptions({ fontSize, onChange, bilingualLayout = 'parallel', onLayout }: { fontSize: number; onChange: (size: number) => void; bilingualLayout?: BilingualLayout; onLayout?: (layout: BilingualLayout) => void }) {
   const tr = useT()
+  const zh = useUi() === 'zh'
   const [open, setOpen] = useState(false)
   const root = useRef<HTMLDivElement>(null)
   const trigger = useRef<HTMLButtonElement>(null)
@@ -71,6 +73,7 @@ export function ReadingOptions({ fontSize, onChange }: { fontSize: number; onCha
             </div>
           </div>
           <button className="btn small ghost type-reset" disabled={fontSize === 18} onClick={() => onChange(18)}>{tr('resetTextSize')}</button>
+          {onLayout && <div className="reading-layout-options"><span>{zh ? '双语对照' : 'Bilingual layout'}</span><div>{(['parallel', 'interleaved', 'reveal'] as const).map((layout, i) => <button key={layout} className={`btn small ghost${layout === bilingualLayout ? ' active' : ''}`} aria-pressed={layout === bilingualLayout} onClick={() => onLayout(layout)}>{(zh ? ['左右', '上下', '隐显'] : ['Side by side', 'Interleaved', 'Reveal'])[i]}</button>)}</div></div>}
         </div>
       )}
     </div>

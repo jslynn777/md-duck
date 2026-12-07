@@ -35,6 +35,7 @@ import {
   type OpenedDocument,
   type Preferences,
   type ReadMode,
+  type BilingualLayout,
   type UiLang
 } from '@shared/types'
 import { wordKey } from '@shared/words'
@@ -49,6 +50,8 @@ import { NotesPanel } from './NotesPanel'
 import { NoteEditor, type NoteEditorTarget } from './NoteEditor'
 import { noteReadMode, resolveNoteBlock } from './note-location'
 import { ReadingOptions } from './ReadingOptions'
+import { BilingualColumns, RevealTranslation } from './BilingualColumns'
+import { ArticleOutline } from './ArticleOutline'
 import { WordPopover } from './WordPopover'
 import type { DictionaryResult, WordExplanation } from '@shared/word-help'
 import { savedWordExplanation } from './word-cache'
@@ -56,6 +59,8 @@ import { SettingsModal } from './SettingsModal'
 import { UsageGuide } from './UsageGuide'
 import { ReviewAssociation } from './ReviewAssociation'
 import { normalizeQuoteText, type QuoteAnchor } from '@shared/quote-anchor'
+import { TranslationUpdate } from './TranslationUpdate'
+import type { TranslationUpdateInput } from '../../shared/translation-update'
 import { TranslationNotice } from './TranslationNotice'
 import type { AISettings } from '@shared/ai'
 import { alignTranslatedBlocks } from '@shared/translation-alignment'
@@ -115,9 +120,11 @@ export function App() {
   const [spaceContext, setSpaceContext] = useState<{ space: SpaceSummary; path?: string } | null>(null)
   const spaceOverviewRef = useRef<() => void>(() => undefined)
   spaceOverviewRef.current = () => { void showSpaces() }
+  const [translationUpdate, setTranslationUpdate] = useState<{path:string; documentId?:string; input:TranslationUpdateInput} | null>(null)
   const [pairingOpen, setPairingOpen] = useState(false)
   const [aiSettings, setAISettings] = useState<AISettings | null>(null)
   const [translationRequested, setTranslationRequested] = useState<string | null>(null)
+  useEffect(() => { setTranslationUpdate(null) }, [doc?.sourcePath, state?.activeSpaceId])
   const [dismissedTranslations, setDismissedTranslations] = useState<Set<string>>(() => new Set())
   const [flash, setFlash] = useState<Set<string>>(new Set())
   const [changeFocus, setChangeFocus] = useState<{ sourcePath: string; key: string; lang: 'source' | 'zh' } | null>(null)
@@ -441,7 +448,7 @@ export function App() {
     const root = scrollRef.current
     if (!saved || !root) return
     const el = root.querySelector<HTMLElement>(`[data-key="${cssEscape(saved.key)}"]`)
-    if (el) root.scrollTop += el.getBoundingClientRect().top - root.getBoundingClientRect().top - saved.top
+    if (el) { const container = el.closest<HTMLElement>('[data-reading-column]') ?? root; container.scrollTop += el.getBoundingClientRect().top - container.getBoundingClientRect().top - saved.top }
   }, [doc?.sourcePath, doc?.sourceText, doc?.zhText, doc?.assetVersion, mode, codexOpen, sidebarVisible])
 
   useLayoutEffect(
@@ -466,7 +473,7 @@ export function App() {
       if (!restore.key) root.scrollTop = 0
       else {
         const el = root.querySelector<HTMLElement>(`[data-key="${cssEscape(restore.key)}"]`)
-        if (el) root.scrollTop += el.getBoundingClientRect().top - root.getBoundingClientRect().top - 12
+        if (el) { const container = el.closest<HTMLElement>('[data-reading-column]') ?? root; container.scrollTop += el.getBoundingClientRect().top - container.getBoundingClientRect().top - 12 }
       }
     }
     relocatedOpenRef.current = null
@@ -736,7 +743,7 @@ export function App() {
           version={doc.assetVersion} summary={state.library.find(entry => entry.path === doc.sourcePath)?.changes} ui={ui}
           onLocate={locateChange} onClose={() => setChangeFocus(null)} onReload={() => void openDoc(doc.sourcePath, true)} />}
 
-        <div className="scroll" ref={scrollRef} onScroll={onScroll}>
+        <div className="scroll" ref={scrollRef} onScrollCapture={onScroll}>
           {doc && !doc.missing && (!dismissedTranslations.has(doc.sourcePath) || translationRequested === doc.sourcePath) && (
             <TranslationNotice
               key={doc.sourcePath}
@@ -748,6 +755,7 @@ export function App() {
               requested={translationRequested === doc.sourcePath}
               ui={ui}
               onSettings={() => setSettingsOpen(true)}
+              onSync={() => setTranslationUpdate({path:doc.sourcePath,documentId:doc.documentId,input:{mode:'incremental'}})}
               onReady={() => {
                 const path = doc.sourcePath
                 void openDoc(path).then((opened) => {
@@ -767,6 +775,7 @@ export function App() {
             <Reader
               doc={doc}
               mode={mode}
+              layout={prefs?.bilingualLayout ?? 'parallel'}
               showZh={showZh}
               aligned={aligned}
               pairing={pairing}
@@ -797,6 +806,10 @@ export function App() {
               }}
               onAnnotate={(block, lang) => openPopover(block, block.text.trim(), lang, 'note')}
               onTranslate={(block, lang) => translateBlock(block, lang)}
+              onUpdateTranslation={(block, mode) => {
+                const row = aligned?.rows.find(row => row.zh?.key === block.key)
+                setTranslationUpdate({path:doc.sourcePath,documentId:doc.documentId,input:{mode,targetKey:block.key,sourceKey:row?.source?.key}})
+              }}
               onWord={learnWord}
               knownWords={knownWords}
               activeWord={pop?.mode === 'learn' && pop.sourcePath === doc.sourcePath && !settingsOpen && !noteEditor && !lightbox ? pop.wordOccurrence ?? null : null}
@@ -858,11 +871,12 @@ export function App() {
         />
       )}
 
+      {translationUpdate && doc?.sourcePath === translationUpdate.path && <TranslationUpdate sourcePath={translationUpdate.path} documentId={translationUpdate.documentId} input={translationUpdate.input} ui={ui} onClose={() => setTranslationUpdate(null)} onApplied={() => void openDoc(translationUpdate.path, true)} />}
       {guideDialog}
       {codexPanel}
       {pairingOpen && pairing && doc && (
         <PairingCheckDialog
-          report={pairing} ui={ui} sourcePath={doc.sourcePath} zhPath={doc.zhPath}
+          report={pairing} ui={ui} sourcePath={doc.sourcePath} zhPath={doc.zhPath} documentId={doc.documentId} hasDrafts={panelDrafts.some(draft => draft.isCurrent)} onLocked={() => { const path = doc.sourcePath; void window.api.getState().then(next => { if (activeContextRef.current.sourcePath !== path) return; latestStateRef.current = next; setState(next); void openDoc(path, true) }) }}
           onClose={() => setPairingOpen(false)}
           onLocate={(location) => {
             setPairingOpen(false)
@@ -992,7 +1006,7 @@ export function App() {
   }
 
   function captureAnchor() {
-    const root = scrollRef.current
+    const root = scrollRef.current?.querySelector<HTMLElement>('[data-reading-column="source"]') ?? scrollRef.current
     if (!root) return
     const top = root.getBoundingClientRect().top
     for (const el of root.querySelectorAll<HTMLElement>('[data-key]')) {
@@ -1061,7 +1075,7 @@ export function App() {
   }
 
   function onScroll() {
-    const root = scrollRef.current
+    const root = scrollRef.current?.querySelector<HTMLElement>('[data-reading-column="source"]') ?? scrollRef.current
     if (!root || !doc || readingRestoreRef.current || spaceSwitchPending.current) return
     const top = root.getBoundingClientRect().top
     for (const element of root.querySelectorAll<HTMLElement>('[data-key]')) {
@@ -1076,7 +1090,7 @@ export function App() {
   }
 
   async function flushReadingPosition() {
-    const root = scrollRef.current
+    const root = scrollRef.current?.querySelector<HTMLElement>('[data-reading-column="source"]') ?? scrollRef.current
     if (!root || !doc || readingRestoreRef.current) return
     const top = root.getBoundingClientRect().top
     for (const element of root.querySelectorAll<HTMLElement>('[data-key]')) {
@@ -1688,7 +1702,7 @@ function Sidebar({
             sort={state.prefs.librarySort} onSortChange={(librarySort) => onPrefs({ librarySort })}
             onOpen={onOpen} onFileMenu={onFileMenu} onChange={onLibraryChange} onError={onError} />
         ) : doc ? (
-          <Outline doc={doc} onJump={onJump} />
+          <ArticleOutline doc={doc} mode={state.prefs.mode} onJump={onJump} />
         ) : (
           <p className="empty-notes">{tr('outlineEmpty')}</p>
         )}
@@ -1700,26 +1714,6 @@ function Sidebar({
         <button className="btn ghost icon guide-entry" onClick={onGuide} title={state.prefs.ui === 'zh' ? '使用指南' : 'Using MD Duck'} aria-label={state.prefs.ui === 'zh' ? '使用指南' : 'Using MD Duck'}><CircleHelp size={16} /></button>
       </div>
     </aside>
-  )
-}
-
-function Outline({ doc, onJump }: { doc: Doc; onJump: (key: string) => void }) {
-  const headings = doc.source.blocks.filter((block) => block.kind === 'heading')
-  const tr = useT()
-  if (headings.length === 0) return <p className="empty-notes">{tr('noHeadings')}</p>
-  return (
-    <>
-      {headings.map((h) => (
-        <button
-          key={h.key}
-          className="outline-item"
-          style={{ paddingLeft: 10 + h.depth * 12 }}
-          onClick={() => onJump(h.key)}
-        >
-          {h.text}
-        </button>
-      ))}
-    </>
   )
 }
 
@@ -1841,7 +1835,7 @@ function Topbar({
         </>}
       </div>
       <div className="reader-tools">
-        <ReadingOptions fontSize={prefs.fontSize} onChange={(fontSize) => onPrefs({ fontSize })} />
+        <ReadingOptions fontSize={prefs.fontSize} onChange={(fontSize) => onPrefs({ fontSize })} bilingualLayout={prefs.bilingualLayout} onLayout={bilingualLayout => onPrefs({ bilingualLayout })} />
         <button className={`btn icon ghost ${wordsOpen ? 'active' : ''}`} onClick={onToggleWords} title={`${tr('words')}${wordCount > 0 ? ` · ${wordCount}` : ''}`} aria-label={tr('words')} aria-expanded={wordsOpen}>
           <Languages size={16} />
         </button>
@@ -1870,6 +1864,7 @@ function reviewIssueMessage(doc: Doc, ui: UiLang) {
 function Reader({
   doc,
   mode,
+  layout,
   showZh,
   aligned,
   pairing,
@@ -1883,6 +1878,7 @@ function Reader({
   onAnnotate,
   onTranslate,
   onWord,
+  onUpdateTranslation,
   knownWords,
   activeWord,
   restoring,
@@ -1893,6 +1889,7 @@ function Reader({
 }: {
   doc: Doc
   mode: ReadMode
+  layout: BilingualLayout
   showZh: boolean
   aligned: ReturnType<typeof alignBlocks> | null
   pairing: ReturnType<typeof inspectPairing> | null
@@ -1905,6 +1902,7 @@ function Reader({
   onSelect: (block: Block, quote: string, lang: 'source' | 'zh', rect: DOMRect, sentence?: string, quoteAnchor?: QuoteAnchor) => void
   onAnnotate: (block: Block, lang: 'source' | 'zh') => void
   onTranslate: (block: Block, lang: 'source' | 'zh') => void
+  onUpdateTranslation: (block:Block, mode:'retranslate'|'polish') => void
   onWord: (block: Block, word: string, rect: DOMRect, sentence?: string, occurrence?: string) => void
   knownWords: Set<string>
   activeWord: string | null
@@ -1922,6 +1920,16 @@ function Reader({
   const wide = mode === 'bilingual'
   const readerRef = useRef<HTMLDivElement>(null)
   const [hasTextSelection, setHasTextSelection] = useState(false)
+  const [revealAll, setRevealAll] = useState(false)
+  useEffect(() => {
+    if (layout !== 'reveal' || mode !== 'bilingual') return
+    const reveal = (event: KeyboardEvent) => {
+      if (!event.altKey || event.code !== 'KeyT' || (event.target as HTMLElement).closest('input,textarea,select,[contenteditable=true],dialog')) return
+      event.preventDefault(); setRevealAll(value => !value)
+    }
+    window.addEventListener('keydown', reveal)
+    return () => window.removeEventListener('keydown', reveal)
+  }, [layout, mode])
   useEffect(() => {
     const update = () => {
       const selection = window.getSelection()
@@ -1961,6 +1969,8 @@ function Reader({
         onSpeak={lang === 'source' && englishTools ? (b) => onSpeak(b, lang) : undefined}
         onAnnotate={(b) => onAnnotate(b, lang)}
         onTranslate={(b) => onTranslate(b, lang)}
+        onRetranslate={lang === 'zh' ? b => onUpdateTranslation(b, 'retranslate') : undefined}
+        onPolish={lang === 'zh' ? b => onUpdateTranslation(b, 'polish') : undefined}
         learn={
           lang === 'source' && englishTools
             ? { known: knownWords, active: activeWord, onWord: (word, rect, sentence, occurrence) => onWord(block, word, rect, sentence, occurrence) }
@@ -2003,27 +2013,17 @@ function Reader({
       )}
 
       {mode === 'bilingual' && aligned && !aligned.independent ? (
-        <div className="pairs prose">
+        <div className={`pairs prose layout-${layout}`}>
           {aligned.rows.map((row) => (
-            <div className="pair" key={row.key}>
+            <div className="pair" key={row.key} data-alignment={row.alignment} title={row.alignment === 'structural' ? (ui === 'zh' ? '智能结构对齐 · 尚未锁定' : 'Structurally inferred · not locked') : undefined}>
               {row.source ? render(row.source, 'source') : <div className="blk missing">{tr('missingLanguage', { language: source.label })}</div>}
-              {row.zh ? render(row.zh, 'zh') : <div className="blk missing">{tr('missingLanguage', { language: translation.label })}</div>}
+              {row.zh ? layout === 'reveal' ? <RevealTranslation revealAll={revealAll} label={ui === 'zh' ? '显示译文 · Alt+T' : 'Reveal translation · Alt+T'}>{render(row.zh, 'zh')}</RevealTranslation> : render(row.zh, 'zh') : <div className="blk missing">{tr('missingLanguage', { language: translation.label })}</div>}
             </div>
           ))}
         </div>
       ) : mode === 'bilingual' && doc.zh ? (
-        <>
-          <div className="cols">
-            <div className="col prose">
-              <span className="lang-badge">{source.label}</span>
-              {doc.source.blocks.map((block) => render(block, 'source'))}
-            </div>
-            <div className="col prose">
-              <span className="lang-badge">{translation.label}</span>
-              {doc.zh.blocks.map((block) => render(block, 'zh'))}
-            </div>
-          </div>
-        </>
+        <BilingualColumns key={doc.sourcePath} ui={ui} sourceLabel={source.label} translationLabel={translation.label}
+          source={doc.source.blocks.map(block => render(block, 'source'))} translation={doc.zh.blocks.map(block => render(block, 'zh'))} />
       ) : (
         <div className="prose">{primary.blocks.map((block) => render(block, showZh ? 'zh' : 'source'))}</div>
       )}
@@ -2034,6 +2034,15 @@ function Reader({
 function DocHeader({ doc, mode }: { doc: Doc; mode: ReadMode }) {
   const tr = useT()
   const parsed = mode === 'zh' && doc.zh ? doc.zh : doc.source
+  if (mode === 'bilingual' && doc.zh) {
+    const hasMetadata = [doc.source, doc.zh].some(value => value.seo.title || value.seo.description || !value.blocks.some(block => block.kind === 'heading' && block.depth === 0))
+    if (!hasMetadata) return null
+    return <div className="doc-header bilingual-metadata">{[doc.source, doc.zh].map((value, index) => <div key={index} lang={index ? 'zh' : undefined}>
+      {!value.blocks.some(block => block.kind === 'heading' && block.depth === 0) && <h1>{value.title}</h1>}
+      <div className="seo">{value.seo.title && <div className="row"><span className="k">{tr('seoTitle')}</span><span>{value.seo.title}</span></div>}
+      {value.seo.description && <div className="row"><span className="k">{tr('seoDescription')}</span><span>{value.seo.description}</span></div>}</div>
+    </div>)}</div>
+  }
   const seo = parsed.seo
   const hasBodyTitle = parsed.blocks.some((block) => block.kind === 'heading' && block.depth === 0)
   if (hasBodyTitle && !seo.title && !seo.description) return null

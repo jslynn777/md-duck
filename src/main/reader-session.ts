@@ -19,6 +19,9 @@ import { isPathInsideRoot } from './allowed-path'
 import { createFileActionService, presentFileMenu, revealTarget } from './file-menu'
 import { createWordHelpService } from './word-help'
 import { createAIService, requestChat } from './ai-service'
+import { createAlignmentLocker } from './alignment-lock'
+import type { AlignmentLockPreview } from '../shared/alignment-lock'
+import type { TranslationUpdateInput } from '../shared/translation-update'
 import { createDocumentTranslator, translationPath, resolveSourcePath } from './document-translation'
 import { createSettingsWriter } from './settings-store'
 import { assertLibraryDocument } from './library-write-guard'
@@ -99,6 +102,10 @@ export const READER_CHANNELS = ['doc:open',
   'ai:test',
   'ai:connect',
   'ai:cancel-auth',
+  'translation:preview',
+  'translation:apply',
+  'alignment:preview',
+  'alignment:apply',
   'translation:info',
   'translation:start',
   'translation:stop',
@@ -220,7 +227,17 @@ export function createReaderSession(options: ReaderSessionOptions) {
         }
       }
     }
+    resetTranslator()
+    if (settings.root) await watchRoot(settings.root)
+    if (settings.openPath && library.some(entry => entry.path === settings.openPath)) {
+      await refreshPreview()
+    }
+  }
+
+  function resetTranslator() {
+    translator?.dispose()
     translator = createDocumentTranslator({
+      root: settings.root ?? undefined,
       isAllowed,
       onProgress: (progress) => {
         if (progress.phase === 'running') {
@@ -236,10 +253,6 @@ export function createReaderSession(options: ReaderSessionOptions) {
         }
       }
     })
-    if (settings.root) await watchRoot(settings.root)
-    if (settings.openPath && library.some(entry => entry.path === settings.openPath)) {
-      await refreshPreview()
-    }
   }
 
   function handleReady(channel: (typeof READER_CHANNELS)[number], listener: Parameters<typeof ipcMain.handle>[1]) { handlers.set(channel, listener) }
@@ -318,6 +331,64 @@ export function createReaderSession(options: ReaderSessionOptions) {
   handleReady('ai:test', () => options.ai()!.test())
   handleReady('ai:connect', () => options.ai()!.connectOpenRouter())
   handleReady('ai:cancel-auth', () => options.ai()!.cancelAuth())
+  const alignmentPlans = new Map<string, { source: string; target: string; root: string; changes: AlignmentLockPreview['changes']; locker: ReturnType<typeof createAlignmentLocker> }>()
+  function translationConnection() {
+    const ai = options.ai()!
+    if (!isAIConfigured(ai.state())) throw new Error('NO_KEY')
+    const credentials = ai.credentials()
+    return { model: credentials.model, identity: `${credentials.provider}:${credentials.baseUrl}:${credentials.model}`,
+      request: (messages: Parameters<typeof requestChat>[1], signal?: AbortSignal) => requestChat(credentials, messages, { signal, temperature: 0.2 }) }
+  }
+  handleReady('translation:preview', async (_event, path: string, input: TranslationUpdateInput, documentId?: string) => {
+    const connection = await libraryManager.exclusive(async () => {
+      if (options.isTaskActive?.() || activeTranslations.size) throw new Error('ERR_CODEX_BUSY')
+      await assertLibraryDocument(settings.root, library, path, documentId)
+      const connection = translationConnection()
+      activeTranslations.add(path)
+      options.onSummaryChange()
+      return connection
+    })
+    try { return await translator.preview(path, input, connection) } finally {
+      activeTranslations.delete(path)
+      options.onSummaryChange()
+    }
+  })
+  handleReady('translation:apply', async (_event, path: string, id: string, documentId?: string) => libraryManager.exclusive(async () => {
+    if (options.isTaskActive?.()) throw new Error('ERR_CODEX_BUSY')
+    await assertLibraryDocument(settings.root, library, path, documentId)
+    const result = await translator.applyPreview(path, id)
+    scheduleLibrary(); if (openPath === path) await onFile(result.targetPath)
+    return result
+  }))
+  handleReady('alignment:preview', async (_event, path: string, documentId?: string) => libraryManager.exclusive(async () => {
+    if (options.isTaskActive?.() || activeTranslations.size) throw new Error('ERR_CODEX_BUSY')
+    await assertLibraryDocument(settings.root, library, path, documentId)
+    const target = await translator.getTargetPath(path)
+    if (!target) throw new Error('ERR_TRANSLATION_TARGET_MISSING')
+    const root = settings.root ?? dirname(path)
+    const locker = createAlignmentLocker({ root, isAllowed })
+    const preview = await locker.preview(path, target)
+    alignmentPlans.set(preview.id, { source: path, target, root, changes: preview.changes, locker })
+    if (alignmentPlans.size > 12) alignmentPlans.delete(alignmentPlans.keys().next().value!)
+    return preview
+  }))
+  handleReady('alignment:apply', async (_event, path: string, id: string, documentId?: string) => libraryManager.exclusive(async () => {
+    if (options.isTaskActive?.() || activeTranslations.size) throw new Error('ERR_CODEX_BUSY')
+    await assertLibraryDocument(settings.root, library, path, documentId)
+    const plan = alignmentPlans.get(id)
+    if (!plan || plan.source !== path || plan.root !== (settings.root ?? dirname(path)) || await translator.getTargetPath(path) !== plan.target) throw new Error('ERR_REVISION_STALE')
+    const reviewUpdate = await reviews.prepareBlockRemap(path, plan.changes)
+    const result = await plan.locker.apply(id, undefined, [reviewUpdate])
+    const position = plan.changes.find(change => change.blockKey === settings.scroll[path])
+    if (position) {
+      settings.scroll[path] = `id:${position.blockId}`
+      scheduleSave()
+      try { await writeSettings() } catch { options.onSettingsError?.() }
+      send('state:changed', { state: publicState(), openPath: openPath || null })
+    }
+    alignmentPlans.delete(id); scheduleLibrary(); if (openPath === path) await onFile(path)
+    return result
+  }))
   handleReady('translation:info', (_event, filePath: string) => translator.inspect(filePath))
   handleReady('translation:start', async (_event, filePath: string, documentId?: string) => libraryManager.exclusive(async () => {
     if (options.isTaskActive?.()) throw new Error('ERR_CODEX_BUSY')
@@ -925,6 +996,8 @@ export function createReaderSession(options: ReaderSessionOptions) {
         settingsWriter ??= createSettingsWriter(options.settingsFile)
         await settingsWriter.write(next)
         settings = next
+        alignmentPlans.clear()
+        resetTranslator()
         openPath = settings.openPath ?? ''
         try { await watchRoot(root); await refreshPreview() } catch {
           libraryIssue = 'LIBRARY_REFRESH_FAILED'
@@ -946,6 +1019,7 @@ export function createReaderSession(options: ReaderSessionOptions) {
       await libraryManager.exclusive(async () => undefined)
       releaseSpeech()
       translator?.dispose()
+      alignmentPlans.clear()
       await libraryApplyTail.catch(() => undefined)
       await flushSettingsOnQuit()
     }

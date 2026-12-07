@@ -134,3 +134,15 @@ describe('pairing check presentation', () => {
     expect(html).not.toContain('整篇结构检查未发现问题')
   })
 })
+
+describe('inferred pairing confirmation', () => {
+  it('describes structural inference as unverified in both languages', () => {
+    const report: PairingReport = { ...complete, status: 'unmarked', method: 'structural', lockedPairs: 0, structuralPairs: 3 }
+    expect(pairingStatusCopy(report, 'zh').detail).toContain('结构推断')
+    expect(pairingStatusCopy(report, 'en').detail).toContain('inferred')
+    expect(pairingEmptyCopy(report, 'zh')).toContain('核对后锁定')
+    const html = renderToStaticMarkup(createElement(PairingCheckDialog, { report, ui: 'zh', sourcePath: '/a.md', zhPath: '/a.zh.md', onClose() {}, onLocate() {} }))
+    expect(html).toContain('预览锁定配对')
+    expect(html).toContain('智能结构对齐 3 对')
+  })
+})

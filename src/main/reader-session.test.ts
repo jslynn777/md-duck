@@ -7,6 +7,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { BrowserWindow, IpcMainInvokeEvent } from 'electron'
 import { DEFAULT_MODEL, type Note } from '../shared/types'
 import type { createAIService } from './ai-service'
+import { parseDocument, reconcileNotes } from '../shared/markdown'
 
 const mocked = vi.hoisted(() => ({ userData: '', watchers: [] as Array<{ root: string; handlers: Map<string, (...args: any[]) => void>; close: ReturnType<typeof vi.fn> }> }))
 vi.mock('electron', () => ({
@@ -392,5 +393,115 @@ describe('independent article-space reader sessions', () => {
     expect(await fs.stat(join(roots[1], 'article.zh.md')).catch(() => null)).toBeNull()
     expect(b.state().openPath).toBe(secondPath)
     expect(shared.send.mock.calls.some(([channel]) => channel === 'translation:progress' || channel === 'doc:update')).toBe(false)
+  })
+})
+
+describe('confirmed pairing writes at the reader boundary', () => {
+  it('reserves the space for translation preview and releases it after a failed model response', async () => {
+    const source = join(roots[0], 'article.md'), target = join(roots[0], 'article.zh.md')
+    await fs.writeFile(target, '# 标题\n\n原文。\n')
+    let respond!: (response: Response) => void
+    const pending = new Promise<Response>(resolve => { respond = resolve })
+    const fetcher = vi.fn(() => pending)
+    vi.stubGlobal('fetch', fetcher)
+    const ai = {
+      state: () => ({ provider: 'custom', profiles: { custom: { baseUrl: 'https://example.test/v1', status: 'untested', hasKey: true, model: 'test/model' } } }),
+      credentials: () => ({ provider: 'custom', baseUrl: 'https://ai.example.invalid/v1', model: 'test/model', key: 'fixture-key' })
+    } as unknown as ReturnType<typeof createAIService>
+    const reader = await session('preview-reservation', roots[0], ai), view = fakeWindow()
+    reader.attach(view.window)
+    const documentId = reader.state().library.find(entry => entry.path === source)!.id
+    const preparing = invoke(reader, view.event, 'translation:preview', source, { mode: 'incremental' }, documentId).catch((error: unknown) => error)
+    await vi.waitFor(() => expect(fetcher).toHaveBeenCalledOnce())
+    try {
+      expect(reader.busy()).toBe(true)
+      await expect(invoke(reader, view.event, 'library:manage', { type: 'archive', paths: [source] })).rejects.toThrow()
+      await expect(invoke(reader, view.event, 'alignment:preview', source, documentId)).rejects.toThrow('ERR_CODEX_BUSY')
+      await expect(invoke(reader, view.event, 'translation:preview', source, { mode: 'incremental' }, documentId)).rejects.toThrow('ERR_CODEX_BUSY')
+    } finally { respond(new Response('Denied by fixture', { status: 401 })) }
+    expect(await preparing).toBeInstanceOf(Error)
+    expect(reader.busy()).toBe(false)
+  })
+
+  it('keeps duplicate-quote notes, the latest comments and the saved reading position when locking IDs', async () => {
+    const source = join(roots[0], 'article.md'), target = join(roots[0], 'article.zh.md')
+    await fs.writeFile(source, '# Heading\n\nSame sentence.\n\nSame sentence.\n')
+    await fs.writeFile(target, '# 标题\n\n同一句话。\n\n同一句话。\n')
+    const originalBlocks = parseDocument(await fs.readFile(source, 'utf8'), '').blocks
+    const translatedBlocks = parseDocument(await fs.readFile(target, 'utf8'), '').blocks
+    const reader = await session('lock-review-preservation', roots[0]), view = fakeWindow()
+    reader.attach(view.window)
+    await invoke(reader, view.event, 'doc:open', source)
+    const documentId = reader.state().library.find(entry => entry.path === source)!.id
+    const sourceNote: Note = { ...note('source-duplicate'), quote: 'Same sentence.', blockKey: originalBlocks[2].key }
+    const targetNote: Note = { ...note('target-duplicate'), quote: '同一句话。', quoteLang: 'zh', blockKey: translatedBlocks[2].key }
+    await invoke(reader, view.event, 'notes:save', source, sourceNote, documentId)
+    await invoke(reader, view.event, 'notes:save', source, targetNote, documentId)
+    await invoke(reader, view.event, 'scroll:save', source, originalBlocks[2].key)
+    const preview = await invoke(reader, view.event, 'alignment:preview', source, documentId)
+    await invoke(reader, view.event, 'notes:edit', source, sourceNote.id, 'Edited after the alignment preview', documentId)
+    await invoke(reader, view.event, 'alignment:apply', source, preview.id, documentId)
+    const nextSource = parseDocument(await fs.readFile(source, 'utf8'), '').blocks
+    const nextTarget = parseDocument(await fs.readFile(target, 'utf8'), '').blocks
+    const loaded = await invoke(reader, view.event, 'notes:get', source)
+    expect(loaded.notes).toEqual([
+      { ...sourceNote, comment: 'Edited after the alignment preview', blockId: nextSource[2].id, blockKey: nextSource[2].key },
+      { ...targetNote, blockId: nextTarget[2].id, blockKey: nextTarget[2].key }
+    ])
+    expect(reconcileNotes(loaded.notes, nextSource, nextTarget).every(item => item.status === 'open')).toBe(true)
+    expect(reader.state().scroll[source]).toBe(nextSource[2].key)
+    const saved = JSON.parse(await fs.readFile(join(mocked.userData, 'spaces', 'lock-review-preservation', 'settings.json'), 'utf8'))
+    expect(saved.scroll[source]).toBe(nextSource[2].key)
+    expect(view.send).toHaveBeenCalledWith('state:changed', expect.objectContaining({ state: expect.objectContaining({ scroll: { [source]: nextSource[2].key } }) }))
+  })
+
+  it('rolls document IDs and note identity migration back together if the review snapshot cannot be written', async () => {
+    const source = join(roots[0], 'article.md'), target = join(roots[0], 'article.zh.md')
+    await fs.writeFile(target, '# 标题\n\n原文。\n')
+    const reader = await session('lock-review-rollback', roots[0]), view = fakeWindow()
+    reader.attach(view.window)
+    const before = await fs.readFile(source, 'utf8'), targetBefore = await fs.readFile(target, 'utf8')
+    const documentId = reader.state().library.find(entry => entry.path === source)!.id
+    const originalNote = { ...note('rollback'), blockKey: parseDocument(before, '').blocks[1].key }
+    await invoke(reader, view.event, 'notes:save', source, originalNote, documentId)
+    const preview = await invoke(reader, view.event, 'alignment:preview', source, documentId)
+    const reviewPath = join(roots[0], '.review', 'documents', `${createHash('sha256').update('article.md').digest('hex')}.json`)
+    const rename = fs.rename.bind(fs)
+    vi.spyOn(fs, 'rename').mockImplementation(async (from, to) => { if (String(to) === reviewPath) throw Error('NO_SPACE'); return rename(from, to) })
+    await expect(invoke(reader, view.event, 'alignment:apply', source, preview.id, documentId)).rejects.toThrow('NO_SPACE')
+    expect(await fs.readFile(source, 'utf8')).toBe(before)
+    expect(await fs.readFile(target, 'utf8')).toBe(targetBefore)
+    expect((await invoke(reader, view.event, 'notes:get', source)).notes).toEqual([originalNote])
+  })
+
+  it('previews IDs without mutation, then locks both files after confirmation', async () => {
+    const source = join(roots[0], 'article.md'), target = join(roots[0], 'article.zh.md')
+    await fs.writeFile(target, '# 第一篇\n\n原始段落。\n')
+    const reader = await session('lock-pairs', roots[0]), view = fakeWindow()
+    reader.attach(view.window)
+    const before = await fs.readFile(source, 'utf8')
+    const preview = await invoke(reader, view.event, 'alignment:preview', source, reader.state().library.find(entry => entry.path === source)!.id)
+    expect(preview.pairsToLock).toBeGreaterThan(0)
+    expect(await fs.readFile(source, 'utf8')).toBe(before)
+    await invoke(reader, view.event, 'alignment:apply', source, preview.id, reader.state().library.find(entry => entry.path === source)!.id)
+    expect(await fs.readFile(source, 'utf8')).toContain('<!-- block:')
+    expect(await fs.readFile(target, 'utf8')).toContain('<!-- block:')
+  })
+  it('rejects stale file content and writes to another space', async () => {
+    const source = join(roots[0], 'article.md'), target = join(roots[0], 'article.zh.md')
+    await fs.writeFile(target, '# 第一篇\n\n原始段落。\n')
+    const reader = await session('lock-guard', roots[0]), view = fakeWindow()
+    reader.attach(view.window)
+    await expect(invoke(reader, view.event, 'alignment:preview', join(roots[1], 'article.md'))).rejects.toThrow()
+    const preview = await invoke(reader, view.event, 'alignment:preview', source, reader.state().library.find(entry => entry.path === source)!.id)
+    await fs.appendFile(target, '\n外部编辑。\n')
+    await expect(invoke(reader, view.event, 'alignment:apply', source, preview.id, reader.state().library.find(entry => entry.path === source)!.id)).rejects.toThrow('ERR_DOCUMENT_CONFLICT')
+    expect(await fs.readFile(source, 'utf8')).not.toContain('<!-- block:')
+  })
+  it('refuses pairing and translation previews while the space task owns the files', async () => {
+    const reader = await session('busy-preview', roots[0], undefined, { isTaskActive: () => true }), view = fakeWindow()
+    reader.attach(view.window)
+    await expect(invoke(reader, view.event, 'alignment:preview', join(roots[0], 'article.md'))).rejects.toThrow('ERR_CODEX_BUSY')
+    await expect(invoke(reader, view.event, 'translation:preview', join(roots[0], 'article.md'), { mode: 'incremental' })).rejects.toThrow('ERR_CODEX_BUSY')
   })
 })

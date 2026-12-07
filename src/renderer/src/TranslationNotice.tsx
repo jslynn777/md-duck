@@ -16,11 +16,12 @@ export type TranslationNoticeProps = {
   requested: boolean
   ui: UiLang
   onSettings: () => void
+  onSync?: () => void
   onReady: () => void
   onDismiss: () => void
 }
 
-export function TranslationNotice({ sourcePath, documentId, documentVersion, hasTranslation, hasKey, requested, ui, onSettings, onReady, onDismiss }: TranslationNoticeProps) {
+export function TranslationNotice({ sourcePath, documentId, documentVersion, hasTranslation, hasKey, requested, ui, onSettings, onSync, onReady, onDismiss }: TranslationNoticeProps) {
   const zh = ui === 'zh'
   const [info, setInfo] = useState<TranslationInfo | null>(null)
   const [settings, setSettings] = useState<AISettings | null>(null)
@@ -169,6 +170,7 @@ export function TranslationNotice({ sourcePath, documentId, documentVersion, has
     }
   }
 
+  if ((hasTranslation || currentInfo?.hasTranslation) && currentInfo?.canSync && !running && !dismissed) return <aside className="translation-notice"><span>{zh ? '原文有新增或改动，可同步对应译文。' : 'New or changed source paragraphs can be translated.'}</span><button className="ai-text-button" onClick={hasKey ? onSync : onSettings}>{zh ? '预览增量翻译' : 'Preview translation update'}</button></aside>
   if (dismissed && !running) return null
   if ((hasTranslation || currentInfo?.hasTranslation) && !(task?.phase === 'complete' && (showCompletion || requested)) && task?.phase !== 'stale') return null
   if (!requested && !hasKey && !task) return null

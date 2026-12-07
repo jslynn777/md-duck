@@ -13,6 +13,7 @@ export function pairingStatusCopy(report: PairingReport, ui: UiLang): { summary:
     report.status === 'unmarked' ? zh ? '尚未确认段落对应' : 'Paragraph correspondence is unverified' : pairingCoverage(report, ui)
   const reading = report.status === 'missing-companion' ? zh ? '继续阅读原文' : 'Continue reading the source' :
     report.independent ? zh ? '两栏独立阅读' : 'Two independent reading columns' :
+      report.method === 'structural' ? zh ? '按结构推断对照 · 可检查后锁定' : 'Structurally inferred · check before locking' :
       report.method === 'translation-sidecar' ? zh ? '按既有配对记录对照' : 'Reading with the existing pairing record' :
         zh ? '按既有标记对照' : 'Reading with the existing markers'
   const metadata = report.sidecar === 'stale' ? zh ? '旧配对记录已过期' : 'The old pairing record is stale' :
@@ -69,6 +70,7 @@ export function pairingEmptyCopy(report: PairingReport, ui: UiLang): string {
   const zh = ui === 'zh'
   if (report.status === 'missing-companion') return zh ? '没有可读的中文文件，暂时无法检查两份文件的段落对应。' :
     'There is no readable Chinese file, so correspondence between the two files cannot be checked yet.'
+  if (report.method === 'structural') return zh ? '当前对应由 Markdown 结构推断，请核对后锁定；这不代表翻译准确性已确认。' : 'Matches are inferred from Markdown structure. Check before locking; translation accuracy is not verified.'
   if (report.status === 'unmarked') return zh ? '没有可验证的配对标记或记录。两栏保持独立阅读；相同段落数量不能证明对应。' :
     'There are no verifiable pairing markers or records. Both columns remain independent; equal block counts do not prove correspondence.'
   return zh ? '整篇结构检查未发现问题。' : 'The whole-document structure check found no issues.'

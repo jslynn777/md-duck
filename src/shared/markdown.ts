@@ -2,6 +2,7 @@ import { unified } from 'unified'
 import remarkParse from 'remark-parse'
 import remarkGfm from 'remark-gfm'
 import { t } from './i18n'
+import { alignBlockPairs } from './structural-alignment'
 import type { Block, AlignRow, Inline, Note, UiLang } from './types'
 import { makeQuoteAnchor, normalizeQuoteText, quoteAnchorScore, resolveQuoteRange } from './quote-anchor'
 
@@ -115,6 +116,13 @@ export function parseDocument(markdown: string, fallbackTitle: string): ParsedDo
     return blocks
   }
   const blocks = visit(tree.children ?? [], 0)
+  const bodyOffset = markdown.length - body.length
+  const absolutePositions = (items: Block[]) => items.forEach(block => {
+    if (block.sourceStart !== undefined) block.sourceStart += bodyOffset
+    if (block.sourceEnd !== undefined) block.sourceEnd += bodyOffset
+    if (block.items) absolutePositions(block.items)
+  })
+  absolutePositions(blocks)
 
   const heading = blocks.find((block) => block.kind === 'heading' && block.depth === 0)
   return {
@@ -127,35 +135,7 @@ export function parseDocument(markdown: string, fallbackTitle: string): ParsedDo
 }
 
 export function alignBlocks(source: Block[], zh: Block[]): { rows: AlignRow[]; independent: boolean; warning: string | null } {
-  const zhIds = new Set(zh.flatMap((block) => (block.id ? [block.id] : [])))
-  const anchors: string[] = []
-  for (const block of source) {
-    if (block.id && zhIds.has(block.id) && !anchors.includes(block.id)) anchors.push(block.id)
-  }
-  if (anchors.length === 0) {
-    const marked = source.some((block) => block.id) || zh.some((block) => block.id)
-    return {
-      rows: [],
-      independent: true,
-      warning: marked ? 'mismatch' : 'unmarked'
-    }
-  }
-
-  const sourceById = indexById(source)
-  const zhById = indexById(zh)
-  const sourceGaps = splitGaps(source, anchors)
-  const zhGaps = splitGaps(zh, anchors)
-  const rows: AlignRow[] = []
-  const pushGap = (left: Block[], right: Block[]) => {
-    left.forEach((block) => rows.push({ key: `s:${block.key}`, source: block }))
-    right.forEach((block) => rows.push({ key: `z:${block.key}`, zh: block }))
-  }
-  anchors.forEach((id, index) => {
-    pushGap(sourceGaps[index], zhGaps[index])
-    rows.push({ key: `p:${id}`, source: sourceById.get(id), zh: zhById.get(id) })
-  })
-  pushGap(sourceGaps[anchors.length], zhGaps[anchors.length])
-  return { rows, independent: false, warning: null }
+  return alignBlockPairs(source, zh)
 }
 
 export function reconcileNotes(notes: Note[], source: Block[], zh: Block[] | null): Note[] {
@@ -343,6 +323,8 @@ function makeBlock(input: {
     depth: input.depth,
     text: input.text,
     source,
+    sourceStart: input.node.position?.start.offset,
+    sourceEnd: input.node.position?.end.offset,
     marker: input.marker,
     checked: input.checked,
     lang: input.lang,
@@ -352,30 +334,6 @@ function makeBlock(input: {
     rows: input.rows,
     code: input.code
   }
-}
-
-function splitGaps(blocks: Block[], anchors: string[]): Block[][] {
-  const gaps: Block[][] = Array.from({ length: anchors.length + 1 }, () => [])
-  const anchorSet = new Set(anchors)
-  const seen = new Set<string>()
-  let gap = 0
-  for (const block of blocks) {
-    if (block.id && anchorSet.has(block.id) && !seen.has(block.id)) {
-      seen.add(block.id)
-      gap = anchors.indexOf(block.id) + 1
-      continue
-    }
-    gaps[Math.min(gap, gaps.length - 1)].push(block)
-  }
-  return gaps
-}
-
-function indexById(blocks: Block[]) {
-  const map = new Map<string, Block>()
-  blocks.forEach((block) => {
-    if (block.id && !map.has(block.id)) map.set(block.id, block)
-  })
-  return map
 }
 
 function includesQuote(text: string, quote: string) {

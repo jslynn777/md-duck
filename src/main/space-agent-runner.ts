@@ -159,6 +159,9 @@ function createRevisionAgentRunner(options: SpaceAgentRunnerOptions): SpaceAgent
     } finally { starting = false }
   }
   async function respond(response: CodexApprovalResponse) {
+    // The preview is visible before its checkpoint finishes. Accept a prompt user
+    // confirmation after that checkpoint settles, rather than rejecting the click.
+    if (state.task?.phase === 'waiting-approval' && execution) await execution
     if (!pending || response.id !== pending.id || state.task?.phase !== 'waiting-approval' || execution || !['approve', 'decline'].includes(response.decision ?? '')) throw Error('ERR_AGENT_APPROVAL')
     if (response.decision === 'decline') { discard(); state.task.phase = 'stopped'; state.task.activity = 'stopped'; notify(); await save(); return status() }
     const preview = pending, signal = abortController!.signal

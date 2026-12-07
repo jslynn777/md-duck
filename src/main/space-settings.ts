@@ -25,7 +25,7 @@ function validPath(value: unknown, platform: Platform): value is string {
 function preferences(value: unknown): Partial<Preferences> & { openRouterKey?: string } {
   if (!object(value)) return fail()
   const choices: Record<string, readonly string[]> = {
-    mode: ['source', 'zh', 'bilingual'], sidebarTab: ['files', 'outline'],
+    mode: ['source', 'zh', 'bilingual'], bilingualLayout: ['parallel', 'interleaved', 'reveal'], sidebarTab: ['files', 'outline'],
     librarySort: ['name-asc', 'name-desc', 'title', 'manual'], voice: VOICES, ui: ['en', 'zh']
   }
   for (const [key, allowed] of Object.entries(choices)) {

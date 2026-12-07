@@ -54,6 +54,18 @@ export function translationError(cause: unknown, ui: UiLang): string {
   const raw = errorText(cause)
   const code = codeOf(raw)
   const specific: Record<string, [string, string]> = {
+    ERR_TRANSLATION_ALIGNMENT_REQUIRED: ['部分已删除原文的译文无法安全定位，请在配对面板核对后重试。', 'Some translations of deleted source paragraphs cannot be located safely. Check their pairing before retrying.'],
+    ERR_TRANSLATION_TARGET_CHANGED: ['译文在预览后有改动，请重新生成预览。', 'The translation changed after preview. Generate a fresh preview.'],
+    ERR_TRANSLATION_PREVIEW_EXPIRED: ['修改预览已失效，请重新生成。', 'This preview expired. Generate a new one.'],
+    ERR_TRANSLATION_BLOCK_MISSING: ['找不到对应段落，请重新打开文章后再试。', 'The paragraph could not be found. Reopen the article and retry.'],
+    ERR_ALIGNMENT_EXPIRED: ['配对预览已失效，请重新检查。', 'The pairing preview expired. Check it again.'],
+    ERR_ALIGNMENT_NO_PAIRS: ['没有可以锁定的新配对。', 'There are no new pairs to lock.'],
+    ERR_ALIGNMENT_STRUCTURE: ['配对存在结构冲突，请先核对对应段落。', 'Pairing has structural conflicts. Check the paragraphs first.'],
+    ERR_DOCUMENT_CONFLICT: ['文件已被其他程序修改，请重新打开后再操作。', 'Another program changed the files. Reopen them and retry.'],
+    ERR_REVISION_STALE: ['文件或译文关联已变化，请重新生成预览。', 'The files or translation association changed. Generate a fresh preview.'],
+    ERR_DOCUMENT_RECOVERY_REQUIRED: ['写入未完成，恢复记录已保留。请先检查文件和目录权限后重试。', 'Writing did not finish. Recovery data is preserved. Check files and directory access before retrying.'],
+    ERR_DOCUMENT_PATH: ['文件不在当前空间或路径不安全，请重新选择。', 'The file is outside this space or has an unsafe path. Choose it again.'],
+    ERR_CODEX_BUSY: ['空间正在执行 AI 任务，请等待完成或先停止任务。', 'An AI task is active in this space. Wait for it or stop it first.'],
     ERR_TRANSLATION_SOURCE_CHANGED: ['原文已变化，请按最新内容重新翻译。', 'The source changed. Start a new translation from the latest content.'],
     ERR_TRANSLATION_TARGET_EXISTS: ['目标译文文件已存在。请选择已有译文，或先为现有文件改名。', 'The translation file already exists. Choose that file, or rename it before creating a new translation.'],
     ERR_TRANSLATION_TARGET_EMPTY: ['选择的译文文件是空的，请选择已有内容的文件。', 'The selected translation is empty. Choose a file containing translated text.'],

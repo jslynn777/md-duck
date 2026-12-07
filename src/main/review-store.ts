@@ -8,6 +8,7 @@ import { parseDocument } from '../shared/markdown'
 import { assertReviewPath, assertReviewSource, readRegularReviewFile, readReviewFile, writeReviewFile } from './review-files'
 import { withFileTransaction } from './file-transaction'
 import { planLegacyReviewMigration } from './review-migration'
+import type { AlignmentLockPreview } from '../shared/alignment-lock'
 
 type Data = { notes: Note[]; words: LearnedWord[] }
 type Snapshot = Data & { version: 2; document: string }
@@ -324,6 +325,23 @@ export function createReviewStore(options: Options) {
     },
     listCandidates,
     associate,
+    /** Return an optimistic sidecar update for the paired document transaction.
+     * Read the latest notes at confirmation time; no note is changed in isolation.
+     */
+    prepareBlockRemap: (path: string, changes: AlignmentLockPreview['changes']) => transaction(path, async (source) => {
+      const current = await read(source)
+      if (current.reviewIssue || current.notesMissing) throw new Error('REVIEW_RECOVERY_REQUIRED')
+      const file = primary(source), before = await readReviewFile(source, file, isAllowed)
+      const value = snapshot(before, source)
+      if (!value || before === null) throw new Error('REVIEW_RECOVERY_REQUIRED')
+      const maps = { source: new Map<string, string>(), zh: new Map<string, string>() }
+      changes.forEach(change => maps[change.side].set(change.blockKey, change.blockId))
+      const notes = value.notes.map(note => {
+        const id = note.blockKey ? maps[note.quoteLang].get(note.blockKey) : undefined
+        return id ? { ...note, blockId: note.blockId ?? id, blockKey: `id:${id}` } : note
+      })
+      return { path: file, before, after: JSON.stringify({ ...value, notes }, null, 2) }
+    }),
     saveNote: (path: string, note: Note) => mutate(path, (data) => ({ ...data, notes: [...data.notes.filter((n) => n.id !== note.id), note] })),
     editNote: (path: string, id: string, comment: string) => mutate(path, (data) => ({ ...data, notes: editNoteComment(data.notes, id, comment) })),
     setNoteStatus: (path: string, id: string, status: Note['status']) => mutate(path, (data) => ({ ...data, notes: data.notes.map((n) => n.id === id ? { ...n, status, orphanReason: undefined } : n) })),

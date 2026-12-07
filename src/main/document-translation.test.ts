@@ -19,7 +19,7 @@ afterEach(async () => {
 
 function response(messages: AIMessage[], transform = (text: string) => `译文${text.match(/\d+/)?.[0] ?? ''}`) {
   const input = JSON.parse(messages[1].content) as { segments: Array<{ id: string; text: string }> }
-  return JSON.stringify({ translations: input.segments.map(({ id, text }) => ({ id, text: transform(text) })) })
+  return JSON.stringify({ translations: input.segments.map(({ id, text }) => ({ id, text: text.split(/(<\/?[a-z]+\d+\s*\/?\/?>)/g).map(part => /^<\/?[a-z]+\d+\s*\/?\/?>$/.test(part) || !part.trim() ? part : (part.match(/^\s*/)?.[0] ?? '') + transform(part.trim()) + (part.match(/\s*$/)?.[0] ?? '')).join('') })) })
 }
 function service() {
   const progress: TranslationState[] = []
@@ -149,9 +149,9 @@ describe('read-only alignment record inspection', () => {
     const pair = { sourceKey: 'unknown-source', targetKey: 'unknown-target' }
     await fs.writeFile(fixture.metadata, JSON.stringify({ ...fixture.record, pairs: [pair] }))
     const inspected = await service().translator.inspectAlignment(fixture.source)
-    expect(inspected).toEqual({ alignment: { ...fixture.alignment, pairs: [pair] }, state: 'valid' })
+    expect(inspected).toEqual({ alignment: null, state: 'invalid' })
     expect(alignTranslatedBlocks(parseDocument(fixture.sourceText, '').blocks, parseDocument(fixture.targetText, '').blocks,
-      fixture.sourceText, fixture.targetText, inspected.alignment).independent).toBe(true)
+      fixture.sourceText, fixture.targetText, inspected.alignment).independent).toBe(false)
   })
 
   it('keeps allowed-root and metadata symlink authorization ahead of any content read', async () => {
@@ -266,7 +266,8 @@ console.log('Do not translate code')
     await complete(progress)
     const output = await fs.readFile(join(root, 'reader.zh.markdown'), 'utf8')
     expect(await fs.readFile(source, 'utf8')).toBe(input)
-    expect(output).toContain('title: Original English title')
+    expect(output).toContain('title: "译文"')
+    expect(output).toContain('description: "译文"')
     expect(output).toContain('<!-- block:intro -->')
     expect(output).toContain('https://example.com/docs?q=1 "Original title"')
     expect(output).toContain('https://example.com/automatic')
@@ -274,12 +275,12 @@ console.log('Do not translate code')
     expect(output).toContain('[译文][guide]')
     expect(output).toContain('[guide][]')
     expect(output).toContain('[guide]: https://example.com/reference "Original reference title"')
-    expect(output).toContain('![Image label](./assets/photo.png "Keep image title")')
+    expect(output).toContain('![译文](./assets/photo.png "Keep image title")')
     expect(output).toContain('`npm install`')
     expect(output).toContain("console.log('Do not translate code')")
     expect(output).toContain('| :--- | ---: |')
-    expect(output).toContain('> 译文\n> 译文')
-    expect(output).toContain('  - 译文\n    译文')
+    expect(output).toContain('> 译文\n>\n> 译文')
+    expect(output).toContain('  - 译文')
     const alignment = await translator.loadAlignment(source)
     expect(alignment).not.toBeNull()
     const sourceBlocks = parseDocument(input, '').blocks
@@ -337,7 +338,7 @@ console.log('Do not translate code')
 describe('translation checkpoint and conflicts', () => {
   it('stops promptly even if the provider ignores abort, restores checkpoints after restart, and ignores late results', async () => {
     const source = join(root, 'resume.md')
-    await fs.writeFile(source, '# Heading\n\nFirst paragraph.\n\nSecond paragraph.')
+    await fs.writeFile(source, '# Heading\n\nFirst paragraph.\n\n## Second section\n\nSecond paragraph.\n\n## Third section\n\nThird paragraph.')
     const pending = deferred<string>()
     let pendingMessages: AIMessage[] = []
     const first = service()
@@ -347,7 +348,8 @@ describe('translation checkpoint and conflicts', () => {
       return pending.promise
     })
     await first.translator.start(source, config(firstRequest))
-    await vi.waitFor(() => expect(firstRequest).toHaveBeenCalledTimes(2))
+    await vi.waitFor(() => expect(firstRequest).toHaveBeenCalledTimes(3))
+    await vi.waitFor(() => expect(first.progress.at(-1)?.completed).toBe(1))
     expect(await first.translator.stop(source)).toMatchObject({ phase: 'paused', completed: 1, total: 3 })
     expect(await fs.stat(join(root, 'resume.zh.md')).catch(() => null)).toBeNull()
     const second = service()
@@ -385,12 +387,12 @@ describe('translation checkpoint and conflicts', () => {
 
   it('restarts completed checkpoints when the selected service or model changes', async () => {
     const source = join(root, 'model.md')
-    await fs.writeFile(source, '# Heading\n\nFirst paragraph.\n\nSecond paragraph.')
+    await fs.writeFile(source, '# Heading\n\nFirst paragraph.\n\n## Second section\n\nSecond paragraph.\n\n## Third section\n\nThird paragraph.')
     const pending = deferred<string>()
     const { translator, progress } = service()
     const first = vi.fn(async (messages: AIMessage[]) => first.mock.calls.length === 1 ? response(messages, () => '旧模型译文') : pending.promise)
     await translator.start(source, config(first))
-    await vi.waitFor(() => expect(first).toHaveBeenCalledTimes(2))
+    await vi.waitFor(() => expect(first).toHaveBeenCalledTimes(3))
     await translator.stop(source)
     const next = vi.fn(async (messages: AIMessage[]) => response(messages, () => '新模型译文'))
     await translator.start(source, { request: next, model: 'different-model', identity: 'different-service' })
@@ -452,7 +454,7 @@ describe('translation checkpoint and conflicts', () => {
     expect((await metadataFiles()).filter((file) => file.endsWith('.draft.json'))).toHaveLength(2)
   })
 
-  it('invalidates correspondence when either source or translation is edited', async () => {
+  it('retains unchanged correspondence when source or translation is edited', async () => {
     const source = join(root, 'versions.md')
     const target = join(root, 'versions.zh.md')
     const original = '# Original\n\nSome text.'
@@ -463,10 +465,10 @@ describe('translation checkpoint and conflicts', () => {
     const translated = await fs.readFile(target, 'utf8')
     expect(await translator.loadAlignment(source)).not.toBeNull()
     await fs.appendFile(source, '\n\nNew paragraph.')
-    expect(await translator.loadAlignment(source)).toBeNull()
+    expect(await translator.loadAlignment(source)).not.toBeNull()
     await fs.writeFile(source, original)
     await fs.writeFile(target, translated + '\n\n译文中新增一段。')
-    expect(await translator.loadAlignment(source)).toBeNull()
+    expect(await translator.loadAlignment(source)).not.toBeNull()
   })
 
   it('treats a persisted running task as paused after process restart', async () => {
@@ -661,12 +663,13 @@ describe('translation metadata moves with the library', () => {
     const source = join(root, 'english', 'resume.md')
     await fs.mkdir(dirname(source))
     await fs.mkdir(join(root, 'chinese'))
-    await fs.writeFile(source, '# Heading\n\nFirst paragraph.\n\nSecond paragraph.')
+    await fs.writeFile(source, '# Heading\n\nFirst paragraph.\n\n## Second section\n\nSecond paragraph.\n\n## Third section\n\nThird paragraph.')
     const pending = deferred<string>()
     const first = service()
     const firstRequest = vi.fn(async (messages: AIMessage[]) => firstRequest.mock.calls.length === 1 ? response(messages) : pending.promise)
     await first.translator.start(source, config(firstRequest))
-    await vi.waitFor(() => expect(firstRequest).toHaveBeenCalledTimes(2))
+    await vi.waitFor(() => expect(firstRequest).toHaveBeenCalledTimes(3))
+    await vi.waitFor(() => expect(first.progress.at(-1)?.completed).toBe(1))
     expect(await first.translator.stop(source)).toMatchObject({ phase: 'paused', completed: 1 })
     const metaDir = join(dirname(source), '.review', 'translations')
     const draftFile = (await fs.readdir(metaDir)).find((file) => file.endsWith('.draft.json'))!
@@ -695,12 +698,13 @@ describe('translation metadata moves with the library', () => {
   })
   it('resumes a portable paused checkpoint after a move without repeating completed requests', async () => {
     const source = join(root, 'resume.md')
-    await fs.writeFile(source, '# Heading\n\nFirst paragraph.\n\nSecond paragraph.')
+    await fs.writeFile(source, '# Heading\n\nFirst paragraph.\n\n## Second section\n\nSecond paragraph.\n\n## Third section\n\nThird paragraph.')
     const pending = deferred<string>()
     const first = service()
     const firstRequest = vi.fn(async (messages: AIMessage[]) => firstRequest.mock.calls.length === 1 ? response(messages) : pending.promise)
     await first.translator.start(source, config(firstRequest))
-    await vi.waitFor(() => expect(firstRequest).toHaveBeenCalledTimes(2))
+    await vi.waitFor(() => expect(firstRequest).toHaveBeenCalledTimes(3))
+    await vi.waitFor(() => expect(first.progress.at(-1)?.completed).toBe(1))
     expect(await first.translator.stop(source)).toMatchObject({ phase: 'paused', completed: 1 })
     await moveLibrary()
     const second = service()
