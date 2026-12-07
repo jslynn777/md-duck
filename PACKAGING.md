@@ -6,7 +6,7 @@
 
 ## 准备与构建
 
-在 macOS arm64 环境安装 Node.js/npm，并使用项目锁文件安装依赖：
+在 macOS arm64 环境安装 Node.js/npm、Xcode Command Line Tools（提供 `xcrun`、Clang 和 macOS SDK），并准备本地 Node-API 头文件，再使用项目锁文件安装依赖：
 
 ```bash
 npm ci
@@ -17,13 +17,15 @@ npm run verify:config
 
 当前锁定 `electron-builder` 为 `26.15.3`。语音由 `onnxruntime-node` 直接运行 Kokoro q8，音素引擎从固定版本 eSpeak 源码构建；原有五种声音保留。安装和构建应使用锁文件，不要手动删改锁文件来绕过原生模块错误。
 
+macOS 主进程构建完成后，Vite 自动调用 `scripts/build-mac-window-state.mjs` 生成只读 AppKit 窗口状态桥。构建脚本从本机查找 Node-API 头文件，不自动下载；找不到时可通过 `MD_DUCK_NODE_HEADERS` 指定包含 `node_api.h` 等文件的目录，或单独重建时使用 `--node-headers`。安装好的应用不需要这些编译工具。构建选项和原生接口边界详见 [原生窗口状态桥说明](native/mac-window-state/README.md)。
+
 仅生成可直接启动的 `.app`：
 
 ```bash
 npm run pack:mac
 ```
 
-此命令依次构建主进程、预加载脚本与界面，核对神经朗读资源和发布许可材料，再生成应用。声明收集使用 `--release-strict`，最后执行 `electron-builder --mac --arm64 --dir --publish never`。应用输出位置为：
+此命令依次构建主进程及 macOS 原生窗口状态桥、预加载脚本与界面，核对神经朗读资源和发布许可材料，再生成应用。声明收集使用 `--release-strict`，最后执行 `electron-builder --mac --arm64 --dir --publish never`。应用输出位置为：
 
 ```text
 release/mac-arm64/MD Duck.app
@@ -54,6 +56,7 @@ npm run verify:startup:mac
 ```
 
 - `verify:mac` 检查版本号为有效 SemVer（兼容 `0.2.0` 与 `0.1.0-beta.10` 等预发布号）且与项目版本完全一致，再检查主进程与界面文件、示例图片、IPA 数据与许可文件、arm64 ONNX 原生模块、应用标识，以及 `codesign --verify --deep --strict`。还会检查应用归档中是否误带若干用户资料和开发产物目录。签名校验成功只说明本机 ad-hoc 签名完整，不等于 Developer ID 签名或 Apple 公证。
+- 同一 `verify:mac` 还检查 `mac-window-state.node` 已入包并从 ASAR 解包、架构为 arm64、字节与本次构建一致；用打包应用自己的 Electron 实际加载模块，确认仅导出生产接口且无效句柄安全返回。此检查不替代可见窗口的系统标签拖拽实测。
 - `verify:speech` 使用打包后应用自己的 Electron 运行时和依赖，检查 ONNX CPU 推理、来源固定的音素引擎与五份 Kokoro 声音资源。它禁止网络请求、不读取应用资料目录、不下载语音模型；此项检查不包含完整语音合成、工作进程 IPC 或扬声器播放。
 - `verify:startup:mac` 使用自动创建的独立资料目录连续启动三次，检查窗口显示、界面加载、资料初始化及原文/译文恢复，然后只清理自己的测试进程和目录。
 
@@ -117,7 +120,7 @@ MD_DUCK_PROFILE_DIR="/tmp/md-duck-0.2.0-profile" \
 
 ## 打包内容与第三方材料
 
-`electron-builder.yml` 将应用代码放入 `app.asar`，将需要直接加载的语音工作进程和原生依赖解包到 `app.asar.unpacked`。示例、第三方材料与原始 IPA 词表作为资源单独复制。Mac 目标生成 arm64 包，Windows 目标生成 x64 包，不应将其标为 Intel Mac 或 Windows ARM 通用安装包。
+`electron-builder.yml` 将应用代码放入 `app.asar`，将需要直接加载的语音工作进程和原生依赖解包到 `app.asar.unpacked`。macOS 自有窗口状态桥也通过 `out/main/native/*.node` 解包，实际文件为 `Contents/Resources/app.asar.unpacked/out/main/native/mac-window-state.node`，随应用一起签名与验证。Windows 目标明确排除 `out/main/native/**`，不会加载该桥；非 macOS 构建不编译它。示例、第三方材料与原始 IPA 词表作为资源单独复制。Mac 目标生成 arm64 包，Windows 目标生成 x64 包，不应将其标为 Intel Mac 或 Windows ARM 通用安装包。
 
 第三方声明由以下命令离线重新生成，Mac 和 Windows 打包命令均自动调用严格发布检查：
 

@@ -53,31 +53,3 @@ export function mergeNativeReaderWindows<T extends NativeTabWindow<T>>(
   }
   return result
 }
-
-/** Tracks only the native tab groups created by our explicit commands. A group
- * of one has no visible tab bar, so its final member must lose the inset too. */
-export function createNativeTabGroups() {
-  const groups = new Map<number, Set<number>>()
-  function merge(hostId: number, mergedIds: readonly number[]): number[] {
-    const members = new Set<number>()
-    for (const id of [hostId, ...mergedIds]) {
-      for (const member of groups.get(id) ?? [id]) members.add(member)
-    }
-    if (members.size < 2) return []
-    for (const id of members) groups.set(id, members)
-    return [...members]
-  }
-  function detach(id: number): number[] {
-    const members = groups.get(id)
-    groups.delete(id)
-    if (!members) return [id]
-    members.delete(id)
-    if (members.size === 1) {
-      const remaining = [...members][0]
-      groups.delete(remaining)
-      return [id, remaining]
-    }
-    return [id]
-  }
-  return { merge, detach, close: detach }
-}

@@ -71,6 +71,7 @@ for (const file of ['/out/main/index.js', '/out/preload/index.js', '/out/rendere
 assert(files.some((file) => /^\/out\/main\/speech-worker-[^/]+\.js$/.test(file)))
 const privateFiles = files.filter((file) => /^\/(?:website|release-audit-|\.env|\.git|settings\.json|ai-settings\.json)/.test(file) || /\/(?:\.review|note-backups|review-backups|speech-cache|kokoro-cache)\//.test(file))
 assert.deepEqual(privateFiles, [], 'User data or development artifacts must not be packaged')
+assert(!files.some(file => file.startsWith('/out/main/native/')), 'macOS AppKit bridge must not be in Windows packages')
 assert(!files.some((file) => /\/onnxruntime-node\/bin\/napi-v3\/(?:darwin|linux)\//.test(file) || /\/onnxruntime-node\/bin\/napi-v3\/win32\/arm64\//.test(file)), 'Other-platform ONNX binaries must not be included')
 for (const file of [
   'node_modules/onnxruntime-node/bin/napi-v3/win32/x64/onnxruntime_binding.node',

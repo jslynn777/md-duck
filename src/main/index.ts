@@ -26,7 +26,9 @@ import { nextWindowGeometry, restoreWindowGeometry, type WindowBounds } from './
 import { createWindowStateStore, type SavedReaderWindow } from './window-state-store'
 import { articleWindowTarget, fileWindowTarget, hasOtherReaderWindows, readerWindowTitle } from './window-routing'
 import { createWindowFlushGate } from './window-flush'
-import { createNativeTabGroups, mergeNativeReaderWindows } from './native-window-tabs'
+import { mergeNativeReaderWindows } from './native-window-tabs'
+import { createNativeTabObserver } from './native-tab-observer'
+import { readNativeWindowState } from './native-window-state'
 import { prepareExampleLibrary } from './example-library'
 import { resolveSourcePath } from './document-translation'
 import { snapshotCodexFiles } from './codex-file-snapshot'
@@ -69,7 +71,10 @@ const closingWindows = new Set<number>()
 const preparedToClose = new Set<number>()
 const windowIds = new Map<number, string>()
 const nativeTabWindows = new Set<number>()
-const nativeTabGroups = createNativeTabGroups()
+const nativeTabObserver = createNativeTabObserver({
+  windows: () => [...windows], read: readNativeWindowState, apply: setNativeTabChrome,
+  onError: () => traceSpaceRuntime('native-tab-state-unavailable')
+})
 const windowStateStore = createWindowStateStore(join(userData, 'reader-windows.json'))
 let restoreWindows: SavedReaderWindow[] = []
 let recentBounds: WindowBounds | undefined
@@ -256,9 +261,7 @@ function setNativeTabChrome(win: BrowserWindow, visible: boolean) {
   if (visible) nativeTabWindows.add(win.id)
   else nativeTabWindows.delete(win.id)
   win.webContents.send('window:native-tabs', visible)
-}
-function updateNativeTabChrome(ids: number[], visible: boolean) {
-  for (const target of windows) if (ids.includes(target.id)) setNativeTabChrome(target, visible)
+  traceSpaceRuntime('native-tab-visibility', { windowId: win.id, visible })
 }
 function decodeKey(stored: string | null) {
   if (!stored) return null
@@ -481,7 +484,7 @@ function registerSessionChannel(channel: string) {
 }
 for (const channel of READER_CHANNELS) registerSessionChannel(channel)
 guarded('state:get', win => sessionFor(win).state(win.id))
-guarded('window:native-tabs', win => process.platform === 'darwin' && nativeTabWindows.has(win.id))
+guarded('window:native-tabs', win => { nativeTabObserver.refresh(); return process.platform === 'darwin' && nativeTabWindows.has(win.id) })
 guarded('window:flush-ready', (win, _event, id: string, success: boolean) => {
   viewFlushGate.acknowledge(win.id, id, success)
 })
@@ -645,12 +648,15 @@ async function createWindow(session?: ReaderSession, seed?: ReaderViewSeed, rest
     ...windowChrome(process.platform), backgroundColor: nativeTheme.shouldUseDarkColors ? '#1b1a18' : '#fbfaf7', show: true,
     webPreferences: { preload: join(__dirname, '../preload/index.js'), contextIsolation: true, nodeIntegration: false, sandbox: true } })
   windows.add(win)
+  nativeTabObserver.start()
+  nativeTabObserver.refresh()
   traceSpaceRuntime('window-created', { windowId: win.id, bounds: win.getBounds(), tabbingIdentifier: windowChrome(process.platform).tabbingIdentifier, runtimeTabbingIdentifier: win.tabbingIdentifier })
   windowIds.set(win.id, restored?.id ?? randomUUID())
   if (session) attach(win, session, seed)
   if (win.isVisible()) startupProbe.mark('window-visible')
   win.once('show', () => startupProbe.mark('window-visible'))
   win.on('focus', () => {
+    nativeTabObserver.refresh()
     lastFocusedWindowId = win.id
     recentBounds = win.getNormalBounds()
     buildMenu()
@@ -661,7 +667,7 @@ async function createWindow(session?: ReaderSession, seed?: ReaderViewSeed, rest
     scheduleWindowState()
     if (current.id) void store.activate(current.id).then(broadcastSpaces).catch(() => undefined)
   })
-  const geometryChanged = () => { if (!win.isDestroyed()) { recentBounds = win.getNormalBounds(); scheduleWindowState() } }
+  const geometryChanged = () => { if (!win.isDestroyed()) { recentBounds = win.getNormalBounds(); scheduleWindowState(); nativeTabObserver.refresh() } }
   win.on('move', geometryChanged)
   win.on('resize', geometryChanged)
   win.on('close', event => {
@@ -683,12 +689,13 @@ async function createWindow(session?: ReaderSession, seed?: ReaderViewSeed, rest
     }).finally(() => closingWindows.delete(win.id))
   })
   win.on('closed', () => {
-    updateNativeTabChrome(nativeTabGroups.close(win.id), false)
     const session = bindings.get(win.id)
     session?.detach(win.id)
     void session?.flush().catch(() => undefined)
     bindings.delete(win.id)
     windows.delete(win)
+    nativeTabObserver.refresh()
+    if (!windows.size) nativeTabObserver.stop()
     windowIds.delete(win.id)
     nativeTabWindows.delete(win.id)
     preparedToClose.delete(win.id)
@@ -702,7 +709,7 @@ async function createWindow(session?: ReaderSession, seed?: ReaderViewSeed, rest
       const next = await newReaderWindow(win)
       if (!win.isDestroyed()) {
         win.addTabbedWindow(next)
-        updateNativeTabChrome(nativeTabGroups.merge(win.id, [next.id]), true)
+        nativeTabObserver.refresh()
       }
     }).catch(() => undefined)
   })
@@ -773,10 +780,13 @@ function buildMenu() {
       { id: 'md-duck-merge-windows', label: lang === 'zh' ? '合并所有窗口' : 'Merge All Windows', click: () => {
         const origin = currentWindow()
         if (!origin) return
-        const result = mergeNativeReaderWindows(origin, [...windows])
-        if (result.mergedIds.length) {
-          updateNativeTabChrome(nativeTabGroups.merge(origin.id, result.mergedIds), true)
+        // Do not form a native group unless its actual chrome can be observed.
+        try { if (!readNativeWindowState(origin)) throw new Error('native window unavailable') } catch {
+          void dialog.showMessageBox(origin, { type: 'warning', message: lang === 'zh' ? '暂时无法合并窗口，请重新启动后再试。' : 'Windows could not be merged. Restart the app and try again.' })
+          return
         }
+        const result = mergeNativeReaderWindows(origin, [...windows])
+        nativeTabObserver.refresh()
         traceSpaceRuntime('native-windows-merged', result)
         if (result.blocked || result.failedIds.length || result.skipped.some(item => item.reason === 'full-screen')) void dialog.showMessageBox(origin, {
           type: 'info', message: lang === 'zh' ? '部分窗口暂时无法合并' : 'Some windows could not be merged',
@@ -787,7 +797,7 @@ function buildMenu() {
         const origin = currentWindow()
         if (!origin || !nativeTabWindows.has(origin.id)) return
         origin.moveTabToNewWindow()
-        updateNativeTabChrome(nativeTabGroups.detach(origin.id), false)
+        nativeTabObserver.refresh()
       } }
     ]
     const missing = actions.filter(action => !action.role || !roles.has(action.role.toLowerCase()))
@@ -969,4 +979,4 @@ app.on('before-quit', event => {
     if (result.response === 2) { quitSaved = true; app.quit() } else if (result.response === 1) app.quit()
   })
 })
-app.on('will-quit', () => { ai?.dispose(); for (const session of readySessions.values()) void session.dispose().catch(() => undefined) })
+app.on('will-quit', () => { nativeTabObserver.stop(); ai?.dispose(); for (const session of readySessions.values()) void session.dispose().catch(() => undefined) })

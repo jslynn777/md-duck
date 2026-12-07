@@ -14,6 +14,7 @@ files:
   - '!**/*.test.*'
 asar: true
 asarUnpack:
+  - out/main/native/*.node
   - out/main/speech-worker*.js
   - out/main/kokoro-runtime*.js
   - out/main/chunks/**
@@ -73,6 +74,7 @@ win:
     - package.json
     - '!**/*.map'
     - '!**/*.test.*'
+    - '!out/main/native/**'
     - '!node_modules/onnxruntime-node/bin/napi-v3/darwin/**'
     - '!node_modules/onnxruntime-node/bin/napi-v3/linux/**'
     - '!node_modules/onnxruntime-node/bin/napi-v3/win32/arm64/**'

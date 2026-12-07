@@ -24,6 +24,8 @@ export function verifyBuilderConfig(config) {
   assert(config.extraResources.find(({ from }) => from === 'examples').filter.includes('!**/.review/**'))
   assert(config.extraResources.find(({ from }) => from === 'examples').filter.includes('!**/.mdduck/**'), 'Example resources must exclude local library management records')
   for (const pattern of ['out/main/speech-worker*.js', 'out/main/kokoro-runtime*.js', 'out/main/chunks/**']) assert(config.asarUnpack.includes(pattern), `Speech utility process requires ${pattern} outside ASAR`)
+  assert(config.asarUnpack.includes('out/main/native/*.node'), 'AppKit window observer must load outside ASAR')
+  assert(config.win.files.includes('!out/main/native/**'), 'Windows must exclude macOS native window code')
 }
 
 if (process.argv[1] && fileURLToPath(import.meta.url) === resolve(process.argv[1])) {

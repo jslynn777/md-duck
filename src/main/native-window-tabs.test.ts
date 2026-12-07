@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest'
-import { createNativeTabGroups, mergeNativeReaderWindows, type NativeTabWindow } from './native-window-tabs'
+import { mergeNativeReaderWindows, type NativeTabWindow } from './native-window-tabs'
 
 class Window implements NativeTabWindow<Window> {
   constructor(readonly id: number) { this.view = Object.freeze({ path: `/articles/${id}.md`, draft: `Draft ${id}`, position: 'id:p8' }) }
@@ -78,48 +78,5 @@ describe('explicit native reader tabs', () => {
     b.minimized = true; b.restore.mockImplementation(() => { b.destroyed = true })
     expect(mergeNativeReaderWindows(a, [a, b], 'darwin').skipped).toEqual([{ id: 2, reason: 'destroyed' }])
     expect(a.addTabbedWindow).not.toHaveBeenCalled()
-  })
-})
-
-describe('native tab group inset lifetime', () => {
-  it('clears both insets when a two-window group is split into single windows', () => {
-    const groups = createNativeTabGroups()
-    expect(groups.merge(1, [2])).toEqual([1, 2])
-    expect(groups.detach(2)).toEqual([2, 1])
-    expect(groups.merge(1, [])).toEqual([])
-    expect(groups.merge(2, [])).toEqual([])
-  })
-  it('clears only the detached window while two or more grouped windows remain', () => {
-    const groups = createNativeTabGroups()
-    groups.merge(1, [2, 3])
-    expect(groups.detach(2)).toEqual([2])
-    expect(groups.merge(1, [])).toEqual([1, 3])
-    expect(groups.detach(3)).toEqual([3, 1])
-  })
-  it('combines complete existing groups and adds native plus windows to the same group', () => {
-    const groups = createNativeTabGroups()
-    groups.merge(1, [2]); groups.merge(3, [4])
-    expect(groups.merge(2, [3])).toEqual([1, 2, 3, 4])
-    expect(groups.merge(4, [5])).toEqual([1, 2, 3, 4, 5])
-    expect(groups.detach(1)).toEqual([1])
-    expect(groups.merge(5, [])).toEqual([2, 3, 4, 5])
-  })
-  it('cleans up the remaining last member when another member closes', () => {
-    const groups = createNativeTabGroups()
-    groups.merge(1, [2, 3])
-    expect(groups.close(2)).toEqual([2])
-    expect(groups.close(1)).toEqual([1, 3])
-    expect(groups.merge(3, [])).toEqual([])
-    expect(groups.close(3)).toEqual([3])
-  })
-  it('does not create lone groups or duplicate members and permits detached windows to regroup', () => {
-    const groups = createNativeTabGroups()
-    expect(groups.merge(1, [1, 1])).toEqual([])
-    expect(groups.merge(1, [2, 2, 1])).toEqual([1, 2])
-    expect(groups.detach(99)).toEqual([99])
-    expect(groups.detach(1)).toEqual([1, 2])
-    expect(groups.merge(2, [3])).toEqual([2, 3])
-    expect(groups.detach(1)).toEqual([1])
-    expect(groups.detach(2)).toEqual([2, 3])
   })
 })

@@ -40,7 +40,7 @@ const allowedFiles = new Set([
   'package.json', 'package-lock.json', 'tsconfig.json', 'tsconfig.node.json',
   'tsconfig.web.json', 'vitest.config.ts'
 ])
-const allowedDirectories = new Set(['.github', 'docs', 'examples', 'scripts', 'src', 'website'])
+const allowedDirectories = new Set(['.github', 'docs', 'examples', 'scripts', 'src', 'website', 'native'])
 const expected = new Map()
 for (const record of git('ls-tree', '-r', '-z', revision).toString('utf8').split('\0').filter(Boolean)) {
   const [description, path] = record.split('\t')
