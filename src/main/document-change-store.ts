@@ -112,6 +112,16 @@ export function createDocumentChangeStore() {
     }
   }
   return {
+    migrateTemporary: (root: string, entry: LibraryEntry, temporaryId: string) => exclusive(async () => {
+      if (!entry.id || entry.id === temporaryId) return
+      const target = recordPath(root, entry.id)
+      if (await read(root, target) !== null) return
+      const original = await read(root, recordPath(dirname(entry.path), temporaryId))
+      if (original === null) return
+      const value = JSON.parse(original) as Baseline
+      if (value.version !== 1 || value.documentId !== temporaryId || typeof value.content?.sourceText !== 'string' || value.content.zhText !== null && typeof value.content.zhText !== 'string' || typeof value.confirmedAt !== 'string' || !Number.isFinite(Date.parse(value.confirmedAt)) || value.revision !== documentRevision(value.content)) throw new Error('DOCUMENT_CHANGES_UNAVAILABLE')
+      try { await write(root, target, { ...value, documentId: entry.id }, true) } catch (error) { if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error }
+    }),
     inspect: (root: string, entry: LibraryEntry) => exclusive(() => inspect(resolve(root), entry)),
     summarize: (root: string, entries: LibraryEntry[]) => exclusive(async () => {
       const result: LibraryEntry[] = []

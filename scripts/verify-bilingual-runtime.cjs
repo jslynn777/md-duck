@@ -221,6 +221,8 @@ async function openArticle(client, source, title) {
   await client.poll(`window.api.getState().then(state=>state.openPath===${quoted(source)})`, 'open path agrees with renderer');
 }
 async function dragAcrossParagraphs(client) {
+  await client.send('Page.bringToFront');
+  await client.poll('document.hasFocus()', 'native reading window receives keyboard and pointer focus');
   await client.evaluate(`(() => { const root=document.querySelector('.scroll');root.scrollTop=0;document.querySelector('[data-key="id:p1"][data-lang="source"]').scrollIntoView({block:'center'});window.getSelection().removeAllRanges()})()`);
   await client.evaluate('new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)))');
   const points = await client.evaluate(`(() => {
@@ -228,11 +230,23 @@ async function dragAcrossParagraphs(client) {
     const point=(root,last)=>{ const walker=document.createTreeWalker(root,NodeFilter.SHOW_TEXT),nodes=[];let node;while(node=walker.nextNode())if(node.textContent.length)nodes.push(node);node=last?nodes.at(-1):nodes[0];const range=document.createRange();range.setStart(node,last?node.length-1:0);range.setEnd(node,last?node.length:1);const box=range.getBoundingClientRect();return{x:last?box.right-0.2:box.left+0.2,y:(box.top+box.bottom)/2}; };
     return {from:point(host('id:p1'),false),to:point(host('id:p2'),true)};
   })()`);
+  await client.evaluate(`(()=>{
+    const nodes=['id:p1','id:p2'].map(key=>document.querySelector('[data-key="'+key+'"][data-lang="source"] [data-note-text]'));
+    const hit=(x,y)=>{const element=document.elementFromPoint(x,y);return element?{tag:element.tagName,text:element.textContent.slice(0,80)}:null};
+    const diagnostics={events:[],counts:{},before:{nativeTabs:document.documentElement.hasAttribute('data-native-tabs'),bodyPadding:getComputedStyle(document.body).paddingTop,focus:document.hasFocus(),visibility:document.visibilityState,fromHit:hit(${points.from.x},${points.from.y}),toHit:hit(${points.to.x},${points.to.y})}};
+    const record=event=>{diagnostics.counts[event.type]=(diagnostics.counts[event.type]||0)+1;const entry={type:event.type,x:event.clientX,y:event.clientY,buttons:event.buttons,target:event.target?.nodeName,text:event.target?.textContent?.slice(0,40),defaultPrevented:event.defaultPrevented,selectionLength:window.getSelection()?.toString().length,nodesConnected:nodes.every(node=>node.isConnected),focus:document.hasFocus()};if(diagnostics.events.length<80)diagnostics.events.push(entry);queueMicrotask(()=>{entry.defaultPrevented=event.defaultPrevented;entry.selectionLength=window.getSelection()?.toString().length})};
+    const types=['pointerdown','mousedown','pointermove','mousemove','pointerup','mouseup','selectionchange'];
+    for(const type of types)document.addEventListener(type,record,true);
+    window.__finishDragDiagnostics=()=>{for(const type of types)document.removeEventListener(type,record,true);return{before:diagnostics.before,eventCounts:diagnostics.counts,inputEdges:diagnostics.events.filter(event=>['pointerdown','mousedown','pointerup','mouseup'].includes(event.type)),allNodesConnected:diagnostics.events.every(event=>event.nodesConnected),preventedEvents:diagnostics.events.filter(event=>event.defaultPrevented).map(event=>event.type),maxSelectionLength:Math.max(0,...diagnostics.events.map(event=>event.selectionLength||0))}};
+  })()`);
   assert(points.from.y > 0 && points.to.y > points.from.y, 'Both real text endpoints must be on screen');
   await client.send('Input.dispatchMouseEvent', { type: 'mousePressed', ...points.from, button: 'left', buttons: 1, clickCount: 1 });
-  for (let index = 1; index <= 12; index++) await client.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: points.from.x + (points.to.x - points.from.x) * index / 12, y: points.from.y + (points.to.y - points.from.y) * index / 12, button: 'left', buttons: 1 });
+  for (let index = 1; index <= 12; index++) {
+    await client.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: points.from.x + (points.to.x - points.from.x) * index / 12, y: points.from.y + (points.to.y - points.from.y) * index / 12, button: 'left', buttons: 1 });
+  }
   await client.send('Input.dispatchMouseEvent', { type: 'mouseReleased', ...points.to, button: 'left', buttons: 0, clickCount: 1 });
   const selected = await client.evaluate('window.getSelection()?.toString()');
+  report.dragDiagnostics={points,...await client.evaluate('window.__finishDragDiagnostics()')};
   assert(selected.includes('AlphaNeedle') && selected.includes('second paragraph'), `Native drag must span both paragraphs, got ${selected}`);
   await client.poll("!!document.querySelector('.selection-menu')", 'native cross-paragraph selection opens annotation popover');
   await client.capture('01-native-cross-paragraph-selection');

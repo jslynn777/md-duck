@@ -20,4 +20,10 @@ describe('editing a saved note', () => {
     expect(() => editNoteComment([original], 'review', ' \n ')).toThrow('ERR_EMPTY_NOTE')
     expect(original.comment).toBe('Before')
   })
+  it('compares the exact saved comment while allowing unrelated quote and status updates', () => {
+    const current = { ...original, comment: '  Imported comment  ', status: 'outdated' as const, quote: 'Revised source.' }
+    expect(() => editNoteComment([current], current.id, 'New opinion', 'Imported comment')).toThrow('ERR_NOTE_CONFLICT')
+    expect(editNoteComment([current], current.id, ' New opinion ', current.comment)).toEqual([{ ...current, comment: 'New opinion' }])
+    expect(() => editNoteComment([original], original.id, 'Other editor', 'Old baseline')).toThrow('ERR_NOTE_CONFLICT')
+  })
 })

@@ -146,6 +146,20 @@ describe('review store document isolation and edits', () => {
     expect(result.words.map((record) => record.id).sort()).toEqual(words.map((record) => record.id).sort())
     expect(JSON.parse(await fs.readFile(backup(source), 'utf8'))).toEqual(JSON.parse(await fs.readFile(primary(source), 'utf8')))
   })
+  it('rejects a stale comment inside the shared transaction across independent stores', async () => {
+    const source = await article('conflicting-note.md'), saved = note('shared')
+    const first = store(), second = store()
+    await first.saveNote(source, saved)
+    const results = await Promise.allSettled([
+      first.editNote(source, saved.id, 'First new comment', saved.comment),
+      second.editNote(source, saved.id, 'Second new comment', saved.comment)
+    ])
+    expect(results.filter(result => result.status === 'fulfilled')).toHaveLength(1)
+    expect(results.find(result => result.status === 'rejected')).toMatchObject({ reason: new Error('ERR_NOTE_CONFLICT') })
+    const winner = (results.find(result => result.status === 'fulfilled') as PromiseFulfilledResult<Awaited<ReturnType<typeof first.editNote>>>).value
+    expect((await store().load(source)).notes).toEqual(winner.notes)
+    expect(JSON.parse(await fs.readFile(backup(source), 'utf8'))).toEqual(JSON.parse(await fs.readFile(primary(source), 'utf8')))
+  })
 })
 
 describe('review store explicit association after a rename', () => {

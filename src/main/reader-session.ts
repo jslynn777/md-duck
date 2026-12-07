@@ -10,6 +10,9 @@ import {
   type UtilityProcess
 } from 'electron'
 import { promises as fs } from 'node:fs'
+import { createHash } from 'node:crypto'
+import { createReaderView, pushReaderHistory, snapshotReaderView, type ReaderViewSeed, type ReaderViewSnapshot } from './reader-view'
+export type { ReaderViewSeed, ReaderViewSnapshot } from './reader-view'
 import { basename, dirname, extname, isAbsolute, join, relative, resolve, sep } from 'node:path'
 import chokidar, { type FSWatcher } from 'chokidar'
 import speechWorkerPath from './speech-worker?modulePath'
@@ -25,7 +28,7 @@ import { createDocumentEditor } from './document-edit'
 import type { DocumentRevertInput, ParagraphEditInput, ParagraphEditSave } from '../shared/document-edit'
 import type { AlignmentLockPreview } from '../shared/alignment-lock'
 import type { TranslationUpdateInput } from '../shared/translation-update'
-import { createDocumentTranslator, translationPath, resolveSourcePath } from './document-translation'
+import { createDocumentTranslator, translationPath, resolveSourcePath, translationMetadataPath } from './document-translation'
 import { createSettingsWriter } from './settings-store'
 import { assertLibraryDocument } from './library-write-guard'
 import { createLibraryManager } from './library-manager'
@@ -47,7 +50,7 @@ import {
   type SpeechEvent
 } from '../shared/types'
 
-import { preferencePatch, spacePreferencePatch, type GlobalPreferences } from '../shared/preferences'
+import { preferencePatch, globalPreferencePatch, spacePreferencePatch, type GlobalPreferences } from '../shared/preferences'
 import type { SpaceSummary } from '../shared/spaces'
 import { remapSpaceSettings, readReaderSettings, type ReaderSettings } from './space-settings'
 import { readSpacePreview } from './space-preview'
@@ -92,6 +95,9 @@ export type ReaderSessionOptions = {
   onSettingsError?: () => void
   isTaskActive?: () => boolean
   beforeSpeech: () => void
+  temporaryFile?: string
+  onViewChange?: (windowId: number) => void
+  onOpenWindow?: (path: string, windowId: number) => Promise<void>
 }
 
 export const READER_CHANNELS = ['doc:open',
@@ -142,7 +148,11 @@ export const READER_CHANNELS = ['doc:open',
 
 /** A library owns its watcher, mutation queues and in-flight AI jobs independently of its visible window. */
 export function createReaderSession(options: ReaderSessionOptions) {
-  let window: BrowserWindow | null = null
+  type View = ReaderViewSnapshot & { window: BrowserWindow | null; documentOpenRequest: number; fileMenuRequest: number; cancelFileMenu: (() => void) | null; detached: boolean }
+  const views = new Map<number, View>()
+  let focusedId: number | null = null
+  let fallbackView: View
+  let speechOwner: View | null = null
   let watcher: FSWatcher | null = null
   let settings: Settings
   let library: LibraryEntry[] = []
@@ -151,22 +161,22 @@ export function createReaderSession(options: ReaderSessionOptions) {
   let managingLibrary = false
   let libraryChangeRevision = 0
   let latestLibraryChange: LibraryChange | undefined
+  const temporaryCompanions = new Set<string>()
   const activeTranslations = new Set<string>()
   let activeDocumentWrites = 0
   let fileActionRevision = 0
-  let fileMenuRequest = 0
-  let cancelFileMenu: (() => void) | null = null
-  let openPath = ''
-  let documentOpenRequest = 0
   let assetVersion = 1
   let saveTimer: NodeJS.Timeout | null = null
   let settingsWriter: ReturnType<typeof createSettingsWriter> | null = null
   let settingsRevision = 0
+  let globalPreferencesRevision = 0
   let libraryTimer: NodeJS.Timeout | null = null
   let speech: UtilityProcess | null = null
   let speechRequestId: string | null = null
   let translator: ReturnType<typeof createDocumentTranslator>
   const fileTimers = new Map<string, NodeJS.Timeout>()
+  const fileUpdates = new Map<string, number>()
+  let fileUpdateGeneration = 0
 
   let disposed = false
   let relocating = false
@@ -177,6 +187,38 @@ export function createReaderSession(options: ReaderSessionOptions) {
   let activityRevision = 0
   let translationStartedAt = ''
   let availability: SpaceSummary['availability'] = 'ready'
+  function currentView(id?: number): View {
+    const view = id === undefined ? (focusedId === null ? undefined : views.get(focusedId)) ?? [...views.values()][0] ?? fallbackView : views.get(id)
+    if (!view || view.detached) throw new Error('ERR_SPACE_NOT_READY')
+    return view
+  }
+  function eventView(event: Electron.IpcMainInvokeEvent): View {
+    const view = [...views.values()].find(item => item.window?.webContents === event.sender)
+    if (!view?.window || view.detached || view.window.isDestroyed() || event.senderFrame !== view.window.webContents.mainFrame) throw new Error('ERR_SPACE_NOT_READY')
+    return view
+  }
+  function live(view: View) { return !disposed && !view.detached && (!view.window || !view.window.isDestroyed()) }
+  function rememberView(view: View) {
+    if (!live(view)) return
+    if (!view.window || focusedId === view.window.id) {
+      settings.openPath = view.openPath
+      settings.prefs = { ...view.prefs }
+      scheduleSave()
+    }
+    const focused = focusedId === null ? null : views.get(focusedId)
+    const anchor = view.openPath ? view.scroll[view.openPath] : undefined
+    if (view.openPath && anchor !== undefined && (!focused || focused === view || focused.openPath !== view.openPath)) {
+      settings.scroll[view.openPath] = anchor; scheduleSave()
+    }
+    if (view.window) options.onViewChange?.(view.window.id)
+  }
+  function sendView(view: View, channel: string, payload: unknown) { if (live(view) && view.window) view.window.webContents.send(channel, payload) }
+  function readingViews(path?: string) { return [...views.values()].filter(view => live(view) && (!path || view.openPath === path)) }
+  async function broadcastReview(path: string, result?: Awaited<ReturnType<typeof reviews.load>>) {
+    const value = result ?? await reviews.load(path)
+    for (const view of readingViews(path)) sendView(view, 'review:changed', { sourcePath: path, ...value })
+    return value
+  }
   const handlers = new Map<string, Parameters<typeof ipcMain.handle>[1]>()
   const reviews = createReviewStore({
     isAllowed,
@@ -195,17 +237,26 @@ export function createReaderSession(options: ReaderSessionOptions) {
         .filter(alias => alias !== source && !others.some(space => inside(space.root, alias)))
     },
     candidates: async (source) => {
+      // A brand-new temporary reader does not inspect sibling documents. The
+      // limited sibling inventory below is only for ownership of legacy shared
+      // review files/backups, never to populate a temporary library.
+      if (options.temporaryFile && !(await fs.stat(join(dirname(source), '.review', 'notes.json')).catch(() => null)) &&
+          !(await fs.stat(join(dirname(source), '.review', 'words.json')).catch(() => null)) &&
+          !(await fs.stat(join(app.getPath('userData'), 'note-backups')).catch(() => null))) {
+        const target = await translator.getTargetPath(source).catch(() => null)
+        return [{ name: basename(source), sourceText: await fs.readFile(source, 'utf8'), zhText: target && target !== source ? await fs.readFile(target, 'utf8').catch(() => null) : null }]
+      }
       const entries = await listLibrary(dirname(source))
       const candidates = []
       const seen = new Set<string>()
       for (const entry of entries) {
-        const canonical = await assertReviewSource(entry.path, isAllowed).catch(() => null)
+        const canonical = await assertReviewSource(entry.path, options.temporaryFile ? path => isPathInsideRoot(path, settings.root) : isAllowed).catch(() => null)
         if (!canonical || dirname(canonical) !== dirname(source) || seen.has(canonical)) continue
         seen.add(canonical)
         candidates.push({
           name: basename(canonical),
           sourceText: await fs.readFile(canonical, 'utf8'),
-          zhText: entry.zhPath && await isAllowed(entry.zhPath) ? await fs.readFile(entry.zhPath, 'utf8') : null
+          zhText: entry.zhPath && await isPathInsideRoot(entry.zhPath, settings.root) ? await fs.readFile(entry.zhPath, 'utf8') : null
         })
       }
       return candidates
@@ -237,7 +288,9 @@ export function createReaderSession(options: ReaderSessionOptions) {
         }
       }
     }
+    fallbackView = { ...createReaderView(undefined, settings), window: null, documentOpenRequest: 0, fileMenuRequest: 0, cancelFileMenu: null, detached: false }
     resetTranslator()
+    if (options.temporaryFile) { settings.openPath ??= options.temporaryFile; fallbackView.openPath = settings.openPath; await restoreTemporaryCompanion() }
     if (settings.root) await watchRoot(settings.root)
     if (settings.openPath && library.some(entry => entry.path === settings.openPath)) {
       await refreshPreview()
@@ -266,7 +319,7 @@ export function createReaderSession(options: ReaderSessionOptions) {
   }
 
   function handleReady(channel: (typeof READER_CHANNELS)[number], listener: Parameters<typeof ipcMain.handle>[1]) { handlers.set(channel, listener) }
-  handleReady('doc:open', async (_event, filePath: string) => libraryManager.exclusive(() => openDocument(filePath)))
+  handleReady('doc:open', async (event, filePath: string) => { const view = eventView(event); return libraryManager.exclusive(() => openDocument(filePath, view)) })
   handleReady('changes:get', (_event, filePath: string, documentId?: string) => libraryManager.exclusive(async () => {
     const { root, entry } = await changeTarget(filePath, documentId)
     return documentChanges.inspect(root, entry)
@@ -304,7 +357,8 @@ export function createReaderSession(options: ReaderSessionOptions) {
     if (result.sourceIdentity) library = library.map(entry => entry.path === path ? { ...entry, fileIdentity: result.sourceIdentity } : entry)
     paragraphEdits.delete(input.id)
     if (settings.scroll[path] === plan.blockKey && result.blockKey) { settings.scroll[path] = result.blockKey; scheduleSave() }
-    scheduleLibrary(); if (openPath === path) await onFile(result.side === 'zh' ? await translator.getTargetPath(path) : path)
+    for (const view of [fallbackView, ...views.values()]) if (view.scroll[path] === plan.blockKey && result.blockKey) { view.scroll[path] = result.blockKey; rememberView(view) }
+    scheduleLibrary(); await onFile(result.side === 'zh' ? await translator.getTargetPath(path) : path)
     return result
   })))
   handleReady('changes:revert', (_event, path: string, input: DocumentRevertInput, documentId?: string) => libraryManager.exclusive(() => withDocumentWrite(async () => {
@@ -313,11 +367,11 @@ export function createReaderSession(options: ReaderSessionOptions) {
     if (!input || input.revision !== state.revision || input.baselineAt !== state.baselineAt) throw new Error('ERR_DOCUMENT_CHANGED')
     const result = await documentEditor(root).revert(path, state, input.changeId)
     if (result.sourceIdentity) library = library.map(entry => entry.path === path ? { ...entry, fileIdentity: result.sourceIdentity } : entry)
-    scheduleLibrary(); if (openPath === path) await onFile(result.side === 'zh' ? await translator.getTargetPath(path) : path)
+    scheduleLibrary(); await onFile(result.side === 'zh' ? await translator.getTargetPath(path) : path)
     return result
   })))
   handleReady('library:manage', async (event, command: LibraryCommand) => {
-    if (event.sender !== window?.webContents || event.senderFrame !== window.webContents.mainFrame || !settings.root) throw new Error('ERR_NOT_IN_FOLDER')
+    if (!eventView(event).window || !settings.root || options.temporaryFile) throw new Error('ERR_NOT_IN_FOLDER')
     if (managingLibrary) throw new Error('LIBRARY_BUSY')
     if (options.isTaskActive?.()) throw new Error('ERR_CODEX_BUSY')
     const root = settings.root
@@ -329,26 +383,27 @@ export function createReaderSession(options: ReaderSessionOptions) {
       return change
     } finally { managingLibrary = false }
   })
-  handleReady('doc:close', (_event, filePath: string) => {
-    if (openPath !== filePath) return
-    ++documentOpenRequest
-    openPath = ''
-    settings.openPath = null
-    ++previewRequest
-    previewText = ''
-    previewImages = []
+  handleReady('doc:close', (event, filePath: string) => {
+    const view = eventView(event)
+    if (view.openPath !== filePath) return
+    ++view.documentOpenRequest
+    view.openPath = null
+    rememberView(view)
+    if (currentView() === view) { ++previewRequest; previewText = ''; previewImages = [] }
     options.onSummaryChange()
-    scheduleSave()
   })
 
-  handleReady('prefs:set', async (_event, input: Partial<Preferences>) => {
-    const prefs = preferencePatch(input)
+  handleReady('prefs:set', async (event, input: Partial<Preferences>) => {
+    const view = eventView(event), prefs = preferencePatch(input), globalRevision = globalPreferencesRevision
     const global = options.globalPreferences ? await options.globalPreferences.update(prefs) : {}
-    const uiChanged = prefs.ui != null && prefs.ui !== settings.prefs.ui
-    settings.prefs = { ...settings.prefs, ...prefs, ...global }
+    if (!live(view)) throw new Error('ERR_SPACE_NOT_READY')
+    const uiChanged = prefs.ui != null && prefs.ui !== view.prefs.ui
+    view.prefs = options.globalPreferences
+      ? { ...view.prefs, ...spacePreferencePatch(prefs), ...(globalPreferencesRevision === globalRevision ? global : globalPreferencePatch(settings.prefs)) }
+      : { ...view.prefs, ...prefs }
     if (uiChanged) options.onPreferencesChange()
-    scheduleSave()
-    return settings.prefs
+    rememberView(view)
+    return view.prefs
   })
 
   let modelCache: { at: number; catalog: ModelCatalog } | null = null
@@ -404,7 +459,7 @@ export function createReaderSession(options: ReaderSessionOptions) {
   handleReady('translation:apply', async (_event, path: string, id: string, documentId?: string) => libraryManager.exclusive(() => withDocumentWrite(async () => {
     await assertLibraryDocument(settings.root, library, path, documentId)
     const result = await translator.applyPreview(path, id)
-    scheduleLibrary(); if (openPath === path) await onFile(result.targetPath)
+    scheduleLibrary(); await onFile(result.targetPath)
     return result
   })))
   handleReady('alignment:preview', async (_event, path: string, documentId?: string) => libraryManager.exclusive(async () => {
@@ -426,14 +481,18 @@ export function createReaderSession(options: ReaderSessionOptions) {
     const reviewUpdate = await reviews.prepareBlockRemap(path, plan.changes)
     const result = await plan.locker.apply(id, undefined, [reviewUpdate])
     if (result.sourceIdentity) library = library.map(entry => entry.path === path ? { ...entry, fileIdentity: result.sourceIdentity } : entry)
-    const position = plan.changes.find(change => change.blockKey === settings.scroll[path])
-    if (position) {
-      settings.scroll[path] = `id:${position.blockId}`
-      scheduleSave()
-      try { await writeSettings() } catch { options.onSettingsError?.() }
-      send('state:changed', { state: publicState(), openPath: openPath || null })
+    const defaultPosition = plan.changes.find(change => change.blockKey === settings.scroll[path])
+    if (defaultPosition) settings.scroll[path] = `id:${defaultPosition.blockId}`
+    for (const view of [fallbackView, ...views.values()]) {
+      const position = plan.changes.find(change => change.blockKey === view.scroll[path])
+      if (position) {
+        view.scroll[path] = `id:${position.blockId}`; rememberView(view)
+        sendView(view, 'state:changed', { state: publicState(view), openPath: view.openPath })
+      }
     }
-    alignmentPlans.delete(id); scheduleLibrary(); if (openPath === path) await onFile(path)
+    try { await writeSettings() } catch { options.onSettingsError?.() }
+    await broadcastReview(path)
+    alignmentPlans.delete(id); scheduleLibrary(); await onFile(path)
     return result
   })))
   handleReady('translation:info', (_event, filePath: string) => translator.inspect(filePath))
@@ -449,64 +508,69 @@ export function createReaderSession(options: ReaderSessionOptions) {
     })
   }))
   handleReady('translation:stop', (_event, filePath: string) => translator.stop(filePath))
-  handleReady('translation:choose', async (_event, filePath: string, documentId?: string) => {
+  handleReady('translation:choose', async (event, filePath: string, documentId?: string) => {
+    const view = eventView(event), window = view.window
     if (!window || !(await isAllowed(filePath))) throw new Error('ERR_NOT_IN_FOLDER')
     const picked = await dialog.showOpenDialog(window, {
-      title: settings.prefs.ui === 'zh' ? '选择对应的中文译文' : 'Choose the Chinese translation',
+      title: view.prefs.ui === 'zh' ? '选择对应的中文译文' : 'Choose the Chinese translation',
       defaultPath: dirname(filePath),
       properties: ['openFile'],
       filters: [{ name: 'Markdown', extensions: ['md', 'markdown'] }]
     })
-    if (picked.canceled || !picked.filePaths[0]) return false
+    if (!live(view) || picked.canceled || !picked.filePaths[0]) return false
     await libraryManager.exclusive(async () => {
+      if (!live(view)) throw new Error('ERR_SPACE_NOT_READY')
       await assertLibraryDocument(settings.root, library, filePath, documentId)
+      if (options.temporaryFile) await allowTemporaryCompanion(picked.filePaths[0])
       await translator.associate(filePath, picked.filePaths[0])
     })
+    if (options.temporaryFile) watcher?.add(picked.filePaths[0])
     scheduleLibrary()
-    if (openPath === filePath) await onFile(picked.filePaths[0])
+    await onFile(picked.filePaths[0])
     return true
   })
 
-  handleReady('scroll:save', (_event, filePath: string, blockKey: string) => libraryManager.exclusive(async () => {
-    if (filePath !== openPath || !(await isAllowed(filePath)) || !(await fs.stat(filePath).catch(() => null))?.isFile()) return
-    settings.scroll[filePath] = blockKey
-    scheduleSave()
-  }))
+  handleReady('scroll:save', (event, filePath: string, blockKey: string) => { const view = eventView(event); return libraryManager.exclusive(async () => {
+    if (!live(view) || typeof blockKey !== 'string' || filePath !== view.openPath || !(await isAllowed(filePath)) || !(await fs.stat(filePath).catch(() => null))?.isFile()) return
+    if (!live(view) || filePath !== view.openPath) return
+    view.scroll[filePath] = blockKey
+    rememberView(view)
+  }) })
 
   handleReady('notes:save', (_event, path: string, note: Note, documentId?: string) => libraryManager.exclusive(async () => {
     await assertLibraryDocument(settings.root, library, path, documentId)
-    return reviews.saveNote(path, note)
+    return broadcastReview(path, await reviews.saveNote(path, note))
   }))
   handleReady('notes:get', (_event, path: string) => libraryManager.exclusive(() => reviews.load(path)))
-  handleReady('notes:edit', (_event, path: string, id: string, comment: string, documentId?: string) => libraryManager.exclusive(async () => {
+  handleReady('notes:edit', (_event, path: string, id: string, comment: string, documentId?: string, expectedComment?: string) => libraryManager.exclusive(async () => {
     await assertLibraryDocument(settings.root, library, path, documentId)
-    return reviews.editNote(path, id, comment)
+    return broadcastReview(path, await reviews.editNote(path, id, comment, expectedComment))
   }))
   handleReady('notes:status', (_event, path: string, id: string, status: Note['status'], documentId?: string) => libraryManager.exclusive(async () => {
     await assertLibraryDocument(settings.root, library, path, documentId)
-    return reviews.setNoteStatus(path, id, status)
+    return broadcastReview(path, await reviews.setNoteStatus(path, id, status))
   }))
   handleReady('notes:delete', (_event, path: string, id: string, documentId?: string) => libraryManager.exclusive(async () => {
     await assertLibraryDocument(settings.root, library, path, documentId)
-    return reviews.deleteNote(path, id)
+    return broadcastReview(path, await reviews.deleteNote(path, id))
   }))
   handleReady('notes:restore', (_event, path: string, documentId?: string) => libraryManager.exclusive(async () => {
     await assertLibraryDocument(settings.root, library, path, documentId)
-    return reviews.restore(path)
+    return broadcastReview(path, await reviews.restore(path))
   }))
   handleReady('words:save', (_event, path: string, word: LearnedWord, documentId?: string) => libraryManager.exclusive(async () => {
     await assertLibraryDocument(settings.root, library, path, documentId)
-    return reviews.saveWord(path, word)
+    const words = await reviews.saveWord(path, word); await broadcastReview(path); return words
   }))
   handleReady('words:delete', (_event, path: string, id: string, documentId?: string) => libraryManager.exclusive(async () => {
     await assertLibraryDocument(settings.root, library, path, documentId)
-    return reviews.deleteWord(path, id)
+    const words = await reviews.deleteWord(path, id); await broadcastReview(path); return words
   }))
   handleReady('review:legacy', async (_event, path: string) => shell.showItemInFolder(await reviews.legacyFile(path)))
   handleReady('review:candidates', (_event, path: string) => libraryManager.exclusive(() => reviews.listCandidates(path)))
   handleReady('review:associate', (_event, path: string, id: string, documentId?: string) => libraryManager.exclusive(async () => {
     await assertLibraryDocument(settings.root, library, path, documentId)
-    return reviews.associate(path, id)
+    return broadcastReview(path, await reviews.associate(path, id))
   }))
 
   handleReady('clipboard:write', (_event, text: string) => clipboard.writeText(text))
@@ -528,15 +592,15 @@ export function createReaderSession(options: ReaderSessionOptions) {
   )
 
   handleReady('file:menu', async (event, filePath: string, position?: { x: number; y: number }) => {
-    const targetWindow = window
+    const view = eventView(event), targetWindow = view.window
     if (!targetWindow || targetWindow.isDestroyed() || event.sender !== targetWindow.webContents || event.senderFrame !== targetWindow.webContents.mainFrame) {
       throw new Error('ERR_NOT_IN_FOLDER')
     }
-    const request = ++fileMenuRequest
-    cancelFileMenu?.()
+    const request = ++view.fileMenuRequest
+    view.cancelFileMenu?.()
     const session = await fileActions.prepare(filePath)
-    if (request !== fileMenuRequest || window !== targetWindow || targetWindow.isDestroyed()) return null
-    const zh = settings.prefs.ui === 'zh'
+    if (request !== view.fileMenuRequest || !live(view) || targetWindow.isDestroyed()) return null
+    const zh = view.prefs.ui === 'zh'
     const labels = {
       reveal: zh ? process.platform === 'darwin' ? '在 Finder 中显示' : '显示文件所在位置' : process.platform === 'darwin' ? 'Show in Finder' : 'Show in folder',
       open: zh ? '用默认应用打开' : 'Open with default app',
@@ -551,6 +615,7 @@ export function createReaderSession(options: ReaderSessionOptions) {
           { label: labels.copy, click: () => choose({ action: 'copy-path', target }) }
         ]
         const menu = Menu.buildFromTemplate([
+          ...(options.onOpenWindow ? [{ label: zh ? '在新窗口打开' : 'Open in new window', click: () => choose({ action: 'open-new-window', target: 'source' }) }] : []),
           ...items('source'),
           ...(session.translationReal ? [{ type: 'separator' as const }, { label: labels.translation, submenu: items('translation') }] : [])
         ])
@@ -573,22 +638,26 @@ export function createReaderSession(options: ReaderSessionOptions) {
         targetWindow.once('closed', cancel)
         return () => targetWindow.removeListener('closed', cancel)
       },
-      execute: (choice, canceled) => fileActions.execute(session, choice, () => canceled() || targetWindow.isDestroyed())
+      execute: (choice, canceled) => fileActions.execute(session, choice, () => canceled() || !live(view), path => options.onOpenWindow?.(path, targetWindow.id) ?? Promise.resolve())
     })
-    cancelFileMenu = pending.cancel
+    view.cancelFileMenu = pending.cancel
     try { return await pending.result } finally {
-      if (cancelFileMenu === pending.cancel) cancelFileMenu = null
+      if (view.cancelFileMenu === pending.cancel) view.cancelFileMenu = null
     }
   })
 
-  handleReady('speech:speak', (_event, id: string, text: string) => {
+  handleReady('speech:speak', (event, id: string, text: string) => {
+    const view = eventView(event)
     options.beforeSpeech()
+    if (speechOwner && speechOwner !== view) releaseSpeech()
+    speechOwner = view
     speechRequestId = id
     if (!speech) startSpeech()
-    speech?.postMessage({ type: 'speak', id, text, voice: settings.prefs.voice, speed: settings.prefs.speed })
+    speech?.postMessage({ type: 'speak', id, text, voice: view.prefs.voice, speed: view.prefs.speed })
   })
 
-  handleReady('speech:cancel', () => {
+  handleReady('speech:cancel', event => {
+    if (speechOwner !== eventView(event)) return
     speechRequestId = null
     speech?.postMessage({ type: 'cancel' })
   })
@@ -612,10 +681,10 @@ export function createReaderSession(options: ReaderSessionOptions) {
     return wordHelp.explainWord(word, sentence, detail, options.ai()!.credentials(), context)
   })
 
-  handleReady('gloss', async (_event, word: string, sentence: string, detail: boolean, learn = false) => {
+  handleReady('gloss', async (event, word: string, sentence: string, detail: boolean, learn = false) => {
     const credentials = options.ai()!.credentials()
     const model = credentials.model
-    const lang = settings.prefs.ui ?? 'en'
+    const lang = eventView(event).prefs.ui ?? 'en'
     const passage = word.trim().split(/\s+/).length > 8
     const instruction = learn
       ? '你是英语老师。只解释给出的那一个英文词在句子里的意思。用简体中文，两行：第一行是这个词，第二行是一句白话释义。不要解释句子里的其他词。'
@@ -645,7 +714,7 @@ export function createReaderSession(options: ReaderSessionOptions) {
       voiceDirectory: app.isPackaged ? join(process.resourcesPath, 'kokoro-voices') : resolve('src/main/data/kokoro-voices')
     })
     worker.on('message', (event: SpeechEvent) => {
-      if (speech === worker) send('speech:event', event)
+      if (speech === worker && speechOwner) sendView(speechOwner, 'speech:event', event)
     })
     worker.on('exit', () => {
       if (speech === worker) speech = null
@@ -658,10 +727,11 @@ export function createReaderSession(options: ReaderSessionOptions) {
     speech = null
     speechRequestId = null
     worker?.kill()
-    if (id) send('speech:event', { type: 'cancelled', id })
+    if (id && speechOwner) sendView(speechOwner, 'speech:event', { type: 'cancelled', id })
+    speechOwner = null
   }
 
-  function publicState(): AppState {
+  function publicState(view = currentView()): AppState {
     return {
       activeSpaceId: options.id,
       spaces: options.spaces(),
@@ -671,10 +741,12 @@ export function createReaderSession(options: ReaderSessionOptions) {
       folders: libraryFolders,
       libraryIssue,
       libraryChange: latestLibraryChange,
-      prefs: settings.prefs,
+      prefs: { ...view.prefs },
       hasKey: options.ai() ? isAIConfigured(options.ai()!.state()) : Boolean(settings.openRouterKey),
-      openPath: settings.openPath,
-      scroll: settings.scroll
+      openPath: view.openPath,
+      scroll: { ...view.scroll },
+      history: { canGoBack: view.history.index > 0, canGoForward: view.history.index >= 0 && view.history.index < view.history.entries.length - 1 },
+      temporaryFile: options.temporaryFile
     }
   }
 
@@ -688,14 +760,15 @@ export function createReaderSession(options: ReaderSessionOptions) {
       options.onSummaryChange()
       return
     }
-    const change = await libraryManager.refresh(dir)
+    const change = options.temporaryFile ? await temporaryLibrary() : await libraryManager.refresh(dir)
     if (settings.root !== dir) return
     await applyLibraryChange(dir, change, false)
     const watchedDir = await fs.realpath(dir).catch(() => dir)
-    watcher = chokidar.watch(watchedDir, {
+    const watchTargets = options.temporaryFile ? [options.temporaryFile, ...temporaryCompanions] : watchedDir
+    watcher = chokidar.watch(watchTargets, {
       // Chokidar 4 uses native fs.watch without the former FSEvents backend.
       ignoreInitial: true,
-      depth: 24,
+      depth: options.temporaryFile ? 0 : 24,
       ignored: (target) => {
         const rel = relative(watchedDir, target)
         return rel.split(sep).some((part) => part.startsWith('.') || IGNORED_DIRS.has(part))
@@ -731,10 +804,11 @@ export function createReaderSession(options: ReaderSessionOptions) {
       .on('error', () => { availability = 'unreadable'; options.onSummaryChange() })
   }
 
-  async function openDocument(filePath: string): Promise<OpenedDocument> {
-    const request = ++documentOpenRequest
+  async function openDocument(filePath: string, view = currentView(), history = true): Promise<OpenedDocument> {
+    const request = ++view.documentOpenRequest
     if (!(await isAllowed(filePath))) throw new Error('ERR_NOT_IN_FOLDER')
     const sourcePath = await resolveSourcePath(filePath)
+    if (options.temporaryFile && sourcePath !== options.temporaryFile) throw new Error('ERR_NOT_IN_FOLDER')
     if (!(await isAllowed(sourcePath))) throw new Error('ERR_NOT_IN_FOLDER')
     const entry = library.find((item) => item.path === sourcePath)
     if (entry?.id && entry.fileIdentity) await assertLibraryDocument(settings.root, library, sourcePath, entry.id)
@@ -746,12 +820,12 @@ export function createReaderSession(options: ReaderSessionOptions) {
       translator.inspectAlignment(sourcePath).catch(() => ({ alignment: null, state: 'invalid' as const }))
     ])
     // A missing draft document must not detach the visible article from its watcher.
-    if (request === documentOpenRequest) {
-      openPath = sourcePath
-      settings.openPath = sourcePath
-      await refreshPreview()
+    if (request === view.documentOpenRequest && live(view)) {
+      view.openPath = sourcePath
+      if (history) pushReaderHistory(view, sourcePath)
+      rememberView(view)
+      if (currentView() === view) await refreshPreview()
       options.onSummaryChange()
-      scheduleSave()
     }
     return {
       sourcePath,
@@ -775,24 +849,31 @@ export function createReaderSession(options: ReaderSessionOptions) {
   }
 
   async function onFile(file: string) {
+    const generation = ++fileUpdateGeneration
+    fileUpdates.set(file, generation)
+    if (fileUpdates.size > 20000) fileUpdates.delete(fileUpdates.keys().next().value!)
     const root = settings.root
     if (!root) return
     if (/\.(md|markdown)$/i.test(file)) scheduleLibrary()
     if (file === settings.openPath || IMAGE_TYPES[extname(file).toLowerCase()]) await refreshPreview()
-    if (!openPath) return
-    const sourcePath = openPath
-    const request = documentOpenRequest
+    if (fileUpdates.get(file) !== generation) return
+    await Promise.all(readingViews().map(view => updateViewFile(view, file, generation)))
+  }
+  async function updateViewFile(view: View, file: string, generation: number) {
+    const sourcePath = view.openPath
+    if (!sourcePath) return
+    const request = view.documentOpenRequest
     const zhPath = await translator.getTargetPath(sourcePath).catch(() => null)
-    if (openPath !== sourcePath || request !== documentOpenRequest) return
-    if (file === openPath || file === zhPath) {
-      send('doc:status', { sourcePath: openPath, status: 'updating' })
+    if (!live(view) || view.openPath !== sourcePath || request !== view.documentOpenRequest || fileUpdates.get(file) !== generation) return
+    if (file === sourcePath || file === zhPath) {
+      sendView(view, 'doc:status', { sourcePath, status: 'updating' })
       const text = await fs.readFile(file, 'utf8').catch(() => null)
       const alignmentInspection = await translator.inspectAlignment(sourcePath).catch(() => ({ alignment: null, state: 'invalid' as const }))
-      if (openPath !== sourcePath || request !== documentOpenRequest) return
+      if (!live(view) || view.openPath !== sourcePath || request !== view.documentOpenRequest || fileUpdates.get(file) !== generation) return
       assetVersion += 1
-      send('doc:update', {
-        sourcePath: openPath,
-        side: file === openPath ? 'source' : 'zh',
+      sendView(view, 'doc:update', {
+        sourcePath,
+        side: file === sourcePath ? 'source' : 'zh',
         text,
         missing: text === null,
         zhPath,
@@ -801,11 +882,12 @@ export function createReaderSession(options: ReaderSessionOptions) {
         translationAlignment: alignmentInspection.alignment,
         translationAlignmentState: alignmentInspection.state
       })
+      if (file === sourcePath && view.window) options.onViewChange?.(view.window.id)
       return
     }
-    if (IMAGE_TYPES[extname(file).toLowerCase()] && (isInside(file, dirname(openPath)) || zhPath && isInside(file, dirname(zhPath)))) {
+    if (IMAGE_TYPES[extname(file).toLowerCase()] && (isInside(file, dirname(sourcePath)) || zhPath && isInside(file, dirname(zhPath)))) {
       assetVersion += 1
-      send('doc:update', { sourcePath: openPath, side: 'source', text: null, missing: false, assetVersion, zhPath, zhDir: zhPath ? dirname(zhPath) : null })
+      sendView(view, 'doc:update', { sourcePath, side: 'source', text: null, missing: false, assetVersion, zhPath, zhDir: zhPath ? dirname(zhPath) : null })
     }
   }
 
@@ -827,7 +909,7 @@ export function createReaderSession(options: ReaderSessionOptions) {
       if (!root || settings.root !== root) return
       void checkRootAvailability(root).then(async available => {
         if (!available) throw new Error('ERR_NOT_FOUND')
-        await applyLibraryChange(root, await libraryManager.refresh(root))
+        await applyLibraryChange(root, options.temporaryFile ? await temporaryLibrary() : await libraryManager.refresh(root))
       }).catch(() => {
         if (settings.root !== root) return
         libraryIssue = 'LIBRARY_REFRESH_FAILED'
@@ -859,30 +941,40 @@ export function createReaderSession(options: ReaderSessionOptions) {
     if (settings.root !== root) return
     change.root = root
     change.revision = ++libraryChangeRevision
-    change.snapshot.entries = await documentChanges.summarize(root, change.snapshot.entries)
+    const migrationIssues = new Set<string>()
+    if (!options.temporaryFile) for (const entry of change.snapshot.entries) if (entry.id) await documentChanges.migrateTemporary(root, entry, temporaryId(entry.path)).catch(() => migrationIssues.add(entry.path))
+    const summarized = await documentChanges.summarize(root, change.snapshot.entries.filter(entry => !migrationIssues.has(entry.path)))
+    const byPath = new Map(summarized.map(entry => [entry.path, entry]))
+    change.snapshot.entries = change.snapshot.entries.map(entry => byPath.get(entry.path) ?? { ...entry, changes: { changed: false, source: false, translation: false, issue: 'DOCUMENT_CHANGES_UNAVAILABLE' } })
     if (settings.root !== root) return
     latestLibraryChange = change
-    const previousTranslation = library.find((entry) => entry.path === openPath)?.zhPath
+    const allViews = [fallbackView, ...views.values()]
+    const previous = new Map(allViews.map(view => [view, library.find(entry => entry.path === view.openPath)?.zhPath]))
     library = change.snapshot.entries
     libraryFolders = change.snapshot.folders
     libraryIssue = change.snapshot.issue
     ++fileActionRevision
     options.onSummaryChange()
     const moves = new Map(change.relocations.map(({ from, to }) => [from, to]))
-    const nextOpen = openPath ? moves.get(openPath) : undefined
-    if (change.relocations.length) {
-      settings.scroll = relocateScroll(settings.scroll, change.relocations)
-      if (settings.openPath) settings.openPath = moves.get(settings.openPath) ?? settings.openPath
-      if (nextOpen) { openPath = nextOpen; ++documentOpenRequest }
-      await writeSettings()
+    if (change.relocations.length) settings.scroll = relocateScroll(settings.scroll, change.relocations)
+    const refresh = new Set<string>()
+    for (const view of allViews) {
+      const nextOpen = view.openPath ? moves.get(view.openPath) : undefined
+      if (change.relocations.length) {
+        view.scroll = relocateScroll(view.scroll, change.relocations)
+        view.history.entries = view.history.entries.map(path => moves.get(path) ?? path)
+        if (nextOpen) { view.openPath = nextOpen; ++view.documentOpenRequest }
+        rememberView(view)
+      }
+      const target = library.find(entry => entry.path === view.openPath)?.zhPath
+      if (!nextOpen && previous.get(view) !== target) ++view.documentOpenRequest
+      if (notify && view.openPath && (nextOpen || previous.get(view) !== target)) {
+        refresh.add(view.openPath); if (target) refresh.add(target)
+      }
     }
-    if (notify) send('library:changed', change)
-    const currentTranslation = library.find((entry) => entry.path === openPath)?.zhPath
-    if (!nextOpen && previousTranslation !== currentTranslation) ++documentOpenRequest
-    if (notify && openPath && (nextOpen || previousTranslation !== currentTranslation)) {
-      await onFile(openPath)
-      if (currentTranslation) await onFile(currentTranslation)
-    }
+    if (change.relocations.length) await writeSettings()
+    if (notify) { send('library:changed', change); for (const view of readingViews()) if (view.window) options.onViewChange?.(view.window.id) }
+    for (const path of refresh) await onFile(path)
   }
 
   async function changeTarget(filePath: string, documentId?: string) {
@@ -898,7 +990,8 @@ export function createReaderSession(options: ReaderSessionOptions) {
 
   async function listLibrary(dir: string): Promise<LibraryEntry[]> {
     const files: string[] = []
-    await walk(dir, files, 0)
+    if (options.temporaryFile) { for (const item of await fs.readdir(dir, { withFileTypes: true })) if (item.isFile() && /\.(md|markdown)$/i.test(item.name)) files.push(join(dir, item.name)) }
+    else await walk(dir, files, 0)
     const set = new Set(files)
     const translationFiles = new Set<string>()
     const targets = new Map<string, string>()
@@ -957,8 +1050,46 @@ export function createReaderSession(options: ReaderSessionOptions) {
     return heading?.[1]?.trim() || fileName.replace(/\.(md|markdown)$/i, '')
   }
 
+  const temporaryId = (path: string) => `temp:${createHash('sha256').update(path).digest('hex')}`
+  async function allowTemporaryCompanion(path: string) {
+    const source = options.temporaryFile!
+    if (!/\.(?:md|markdown)$/i.test(path) || dirname(resolve(path)) !== dirname(source) || path === source) throw new Error('ERR_NOT_IN_FOLDER')
+    const info = await fs.lstat(path).catch(() => null)
+    if (!info?.isFile() || info.isSymbolicLink() || !await isPathInsideRoot(path, settings.root)) throw new Error('ERR_NOT_IN_FOLDER')
+    temporaryCompanions.add(await fs.realpath(path))
+  }
+  async function restoreTemporaryCompanion() {
+    const source = options.temporaryFile!
+    const standard = translationPath(source)
+    if (standard && standard !== source) temporaryCompanions.add(standard)
+    const metadata = translationMetadataPath(source, 'association')
+    try {
+      const info = await fs.lstat(metadata)
+      if (!info.isFile() || info.isSymbolicLink() || info.size > 65536 || !await isPathInsideRoot(metadata, dirname(source))) return
+      const value = JSON.parse(await fs.readFile(metadata, 'utf8'))
+      const target = value.version === 2 && value.sourceFile === basename(source) && typeof value.targetRelative === 'string' && !/[\\/]/.test(value.targetRelative)
+        ? join(dirname(source), value.targetRelative)
+        : value.version === 1 && value.sourcePath === source && typeof value.targetPath === 'string' ? value.targetPath : null
+      if (target) await allowTemporaryCompanion(target)
+    } catch { /* An invalid association is ignored, without changing the file. */ }
+  }
+  async function temporaryLibrary(): Promise<LibraryChange> {
+    const path = options.temporaryFile!
+    await restoreTemporaryCompanion()
+    const info = await fs.lstat(path, { bigint: true }).catch(() => null)
+    if (!info?.isFile() || info.isSymbolicLink()) return { snapshot: { entries: [], folders: [], issue: 'LIBRARY_MISSING_ARTICLES' }, relocations: [] }
+    const target = await translator.getTargetPath(path).catch(() => null)
+    const zhPath = target && target !== path && (await fs.stat(target).catch(() => null))?.isFile() ? target : null
+    return { snapshot: { entries: [{ id: temporaryId(path), path, fileIdentity: `${info.dev}:${info.ino}`, zhPath, title: titleFrom(await readHead(path), basename(path)), folder: '.', stage: 'unmarked' }], folders: [] }, relocations: [] }
+  }
   async function isAllowed(filePath: string) {
-    return isPathInsideRoot(filePath, settings?.root ?? null)
+    if (!await isPathInsideRoot(filePath, settings?.root ?? null)) return false
+    if (!options.temporaryFile) return true
+    const path = resolve(filePath), source = options.temporaryFile
+    if (path === source || temporaryCompanions.has(path) || isInside(path, join(dirname(source), '.review'))) return true
+    if (IMAGE_TYPES[extname(path).toLowerCase()]) return true
+    // Path guards validate existing parent directories for new companions and sidecars.
+    return !!(await fs.stat(path).catch(() => null))?.isDirectory()
   }
 
   function isInside(filePath: string, dir: string) {
@@ -991,30 +1122,66 @@ export function createReaderSession(options: ReaderSessionOptions) {
   }
 
   function send(channel: string, payload: unknown) {
-    if (!window || window.isDestroyed()) return
-    window.webContents.send(channel, payload)
+    const path = channel === 'translation:progress' && payload && typeof payload === 'object' && 'sourcePath' in payload ? String(payload.sourcePath) : undefined
+    for (const view of readingViews(path)) sendView(view, channel, payload)
+  }
+  function detach(id: number) {
+    const view = views.get(id)
+    if (!view) return
+    rememberView(view)
+    if (speechOwner === view) releaseSpeech()
+    ++view.documentOpenRequest; ++view.fileMenuRequest; view.cancelFileMenu?.(); view.detached = true
+    views.delete(id)
+    if (focusedId === id) focusedId = null
+    fallbackView = { ...createReaderView(undefined, settings), window: null, documentOpenRequest: 0, fileMenuRequest: 0, cancelFileMenu: null, detached: false }
+    options.onSummaryChange()
+  }
+  function focus(id: number) {
+    const view = currentView(id)
+    focusedId = id; rememberView(view)
+    void refreshPreview()
+  }
+  async function navigate(id: number, direction: 'back' | 'forward') {
+    const view = currentView(id)
+    if (direction !== 'back' && direction !== 'forward') throw new Error('ERR_SPACE_SETTINGS')
+    return libraryManager.exclusive(async () => {
+      const target = view.history.index + (direction === 'back' ? -1 : 1)
+      const path = view.history.entries[target]
+      if (!path) return null
+      if (!live(view)) throw new Error('ERR_SPACE_NOT_READY')
+      const previous = view.history.index
+      const opened = await openDocument(path, view, false)
+      if (live(view) && view.openPath === opened.sourcePath && view.history.index === previous) { view.history.index = target; rememberView(view) }
+      return opened
+    })
   }
 
   return {
     id: options.id,
     initialize,
     channels: () => [...handlers.keys()],
-    invoke: (channel: string, event: Electron.IpcMainInvokeEvent, args: unknown[]) => {
+    invoke: async (channel: string, event: Electron.IpcMainInvokeEvent, args: unknown[]) => {
       if (disposed || relocating) throw new Error('LIBRARY_BUSY')
+      eventView(event)
       const handler = handlers.get(channel)
       if (!handler) throw new Error('ERR_UNKNOWN_COMMAND')
       return handler(event, ...args)
     },
-    attach: (next: BrowserWindow | null) => {
-      ++documentOpenRequest
-      ++fileMenuRequest
-      cancelFileMenu?.()
-      releaseSpeech()
-      window = next
+    attach: (next: BrowserWindow | null, seed?: ReaderViewSeed) => {
+      // Compatibility for old single-window callers; new callers detach by ID.
+      if (!next) { if (focusedId !== null) detach(focusedId); return }
+      if (views.has(next.id)) { focus(next.id); return }
+      const value = createReaderView(seed, { ...settings, openPath: settings.openPath ?? library[0]?.path ?? null })
+      if (options.globalPreferences) value.prefs = { ...value.prefs, ...globalPreferencePatch(settings.prefs) }
+      const view: View = { ...value, window: next, documentOpenRequest: 0, fileMenuRequest: 0, cancelFileMenu: null, detached: false }
+      views.set(next.id, view); focus(next.id)
     },
-    window: () => window,
-    state: publicState,
-    settings: () => settings,
+    detach, focus, navigate,
+    windows: () => readingViews().flatMap(view => view.window ? [view.window] : []),
+    window: () => currentView().window,
+    state: (id?: number) => publicState(currentView(id)),
+    viewSnapshot: (id: number): ReaderViewSnapshot => snapshotReaderView(currentView(id)),
+    settings: () => ({ ...settings, prefs: { ...settings.prefs }, scroll: { ...settings.scroll } }),
     flush: async () => {
       await libraryManager.exclusive(async () => undefined)
       await libraryApplyTail
@@ -1024,15 +1191,16 @@ export function createReaderSession(options: ReaderSessionOptions) {
     revisionNotes: async (path: string) => (await reviews.load(path)).notes,
     revisionTranslation: async (path: string) => await translator.getTargetPath(path),
     refresh: async () => { if (settings.root && !disposed && !relocating && !managingLibrary && !activeTranslations.size) { await watchRoot(settings.root); await refreshPreview() } },
-    openDocument: (path: string) => libraryManager.exclusive(() => openDocument(path)),
+    openDocument: (path: string, id?: number) => { const view = currentView(id); return libraryManager.exclusive(() => openDocument(path, view)) },
     busy: () => managingLibrary || activeTranslations.size > 0 || activeDocumentWrites > 0 || !!options.isTaskActive?.(),
     stopSpeech: releaseSpeech,
     applyGlobalPreferences: (prefs: GlobalPreferences) => {
       if (!settings) return
+      globalPreferencesRevision++
       settings.prefs = { ...settings.prefs, ...prefs }
-      send('state:changed', { state: publicState(), openPath: openPath || null })
+      for (const view of [fallbackView, ...views.values()]) { view.prefs = { ...view.prefs, ...prefs }; sendView(view, 'state:changed', { state: publicState(view), openPath: view.openPath }); if (view.window) options.onViewChange?.(view.window.id) }
     },
-    setModel: (model: string) => { if (settings) { settings.prefs.model = model; scheduleSave() } },
+    setModel: (model: string) => { if (settings) { settings.prefs.model = model; for (const view of [fallbackView, ...views.values()]) if (view) view.prefs.model = model; scheduleSave() } },
     summary: () => {
       // Missing historical entries remain recoverable in the library manifest;
       // they do not invalidate comparisons for the articles still present.
@@ -1046,7 +1214,7 @@ export function createReaderSession(options: ReaderSessionOptions) {
         changedCount: !comparisonUnavailable ? library.filter(entry => entry.changes?.changed).length : undefined,
         changeIssue: comparisonUnavailable || library.some(entry => !!entry.changes?.issue),
         availability,
-        windowOpen: !!window && !window.isDestroyed()
+        windowOpen: readingViews().length > 0
       }
     },
     relocate: async (root: string) => {
@@ -1055,15 +1223,20 @@ export function createReaderSession(options: ReaderSessionOptions) {
       try {
         await libraryManager.exclusive(async () => undefined)
         await libraryApplyTail
-        ++documentOpenRequest
+        for (const view of [fallbackView, ...views.values()]) ++view.documentOpenRequest
         const previous = settings.root
         const next = remapSpaceSettings(settings, root)
         settingsWriter ??= createSettingsWriter(options.settingsFile)
         await settingsWriter.write(next)
+        for (const view of [fallbackView, ...views.values()]) {
+          const moved = remapSpaceSettings({ ...settings, openPath: view.openPath, prefs: view.prefs, scroll: view.scroll }, root)
+          view.openPath = moved.openPath; view.prefs = moved.prefs; view.scroll = moved.scroll
+          view.history.entries = view.history.entries.map(path => remapSpaceSettings({ ...settings, openPath: path }, root).openPath!)
+          if (view.window) options.onViewChange?.(view.window.id)
+        }
         settings = next
         alignmentPlans.clear()
         resetTranslator()
-        openPath = settings.openPath ?? ''
         try { await watchRoot(root); await refreshPreview() } catch {
           libraryIssue = 'LIBRARY_REFRESH_FAILED'
           availability = 'unreadable'
@@ -1074,8 +1247,8 @@ export function createReaderSession(options: ReaderSessionOptions) {
     },
     dispose: async () => {
       disposed = true
-      ++documentOpenRequest
-      cancelFileMenu?.()
+      fileUpdates.clear()
+      for (const view of [fallbackView, ...views.values()]) { ++view.documentOpenRequest; view.cancelFileMenu?.() }
       if (saveTimer) clearTimeout(saveTimer)
       if (libraryTimer) clearTimeout(libraryTimer)
       for (const timer of fileTimers.values()) clearTimeout(timer)

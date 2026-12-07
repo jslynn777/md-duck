@@ -4,13 +4,14 @@ import { validQuoteAnchor, type QuoteAnchor } from '../../shared/quote-anchor'
 import type { LibraryRelocation } from '../../shared/library'
 import { relocatePath, relocatePathRecords } from '../../shared/library-relocation'
 
-export type NoteDraft = { quote: string; comment: string; quoteAnchor?: QuoteAnchor; quoteRange?: NoteRangeAnchor[] }
+export type NoteDraft = { quote: string; comment: string; quoteAnchor?: QuoteAnchor; quoteRange?: NoteRangeAnchor[]; expectedComment?: string }
 export type NoteDrafts = Record<string, NoteDraft>
 type NoteDraftTarget = {
   sourcePath: string
   lang: 'source' | 'zh'
   kind: 'id' | 'key' | 'note'
   target: string
+  copyId?: string
 }
 export type NoteDraftEntry = NoteDraft & NoteDraftTarget & { key: string }
 
@@ -40,7 +41,7 @@ export function editNoteDraftKey(sourcePath: string, lang: 'source' | 'zh', note
 export function decodeNoteDraftKey(key: string): NoteDraftTarget | null {
   try {
     const parts: unknown = JSON.parse(key)
-    if (!Array.isArray(parts) || parts.length !== 4) return null
+    if (!Array.isArray(parts) || (parts.length !== 4 && parts.length !== 5)) return null
     const [sourcePath, lang, kind, target] = parts
     if (
       typeof sourcePath !== 'string' ||
@@ -48,7 +49,8 @@ export function decodeNoteDraftKey(key: string): NoteDraftTarget | null {
       (kind !== 'id' && kind !== 'key' && kind !== 'note') ||
       typeof target !== 'string'
     ) return null
-    return { sourcePath, lang, kind, target }
+    if (parts.length === 5 && (!isRecord(parts[4]) || Object.keys(parts[4]).length !== 1 || typeof parts[4].copy !== 'string' || !/^[a-zA-Z0-9-]{1,100}$/.test(parts[4].copy))) return null
+    return { sourcePath, lang, kind, target, ...(parts.length === 5 ? { copyId: parts[4].copy as string } : {}) }
   } catch {
     return null
   }
@@ -58,7 +60,7 @@ export function relocateNoteDraftKey(key: string, relocations: readonly LibraryR
   const target = decodeNoteDraftKey(key)
   if (!target) return key
   const sourcePath = relocatePath(target.sourcePath, relocations)
-  return sourcePath === target.sourcePath ? key : JSON.stringify([sourcePath, target.lang, target.kind, target.target])
+  return sourcePath === target.sourcePath ? key : JSON.stringify([sourcePath, target.lang, target.kind, target.target, ...(target.copyId ? [{copy:target.copyId}] : [])])
 }
 
 export function relocateNoteDrafts(drafts: NoteDrafts, relocations: readonly LibraryRelocation[]): NoteDrafts {
@@ -94,7 +96,7 @@ export function listNoteDrafts(drafts: NoteDrafts): NoteDraftEntry[] {
   return Object.entries(drafts).flatMap(([key, draft]) => {
     const target = decodeNoteDraftKey(key)
     if (!target || !draft.comment.trim()) return []
-    return [{ key, ...target, quote: draft.quote, comment: draft.comment, quoteAnchor: draft.quoteAnchor, ...(draft.quoteRange ? {quoteRange:draft.quoteRange} : {}) }]
+    return [{ key, ...target, quote: draft.quote, comment: draft.comment, quoteAnchor: draft.quoteAnchor, ...(draft.quoteRange ? {quoteRange:draft.quoteRange} : {}), ...(draft.expectedComment !== undefined ? {expectedComment:draft.expectedComment} : {}) }]
   })
 }
 
@@ -106,7 +108,8 @@ function validatedDraft(value: unknown): NoteDraft | null {
   if (value === null) return null
   if (!isRecord(value) || typeof value.quote !== 'string' || typeof value.comment !== 'string') throw new Error('DRAFT_RECORD_INVALID')
   if (value.quoteRange !== undefined && !validNoteRange(value.quoteRange)) throw new Error('DRAFT_RECORD_INVALID')
-  return { ...(value.quoteRange ? { quoteRange: value.quoteRange as NoteRangeAnchor[] } : {}), quote: value.quote, comment: value.comment, ...(validQuoteAnchor(value.quoteAnchor) ? { quoteAnchor: value.quoteAnchor } : {}) }
+  if (value.expectedComment !== undefined && typeof value.expectedComment !== 'string') throw new Error('DRAFT_RECORD_INVALID')
+  return { ...(value.quoteRange ? { quoteRange: value.quoteRange as NoteRangeAnchor[] } : {}), quote: value.quote, comment: value.comment, ...(validQuoteAnchor(value.quoteAnchor) ? { quoteAnchor: value.quoteAnchor } : {}), ...(typeof value.expectedComment === 'string' ? {expectedComment:value.expectedComment} : {}) }
 }
 
 function entryDraft(storage: Pick<Storage, 'getItem'>, raw: string): NoteDraft | null {
@@ -136,7 +139,7 @@ function readLegacyNoteDrafts(storage: Pick<Storage, 'getItem'>): NoteDrafts {
         })
         .map(([key, draft]) => [key, {
           ...(validNoteRange(draft.quoteRange) ? {quoteRange:draft.quoteRange} : {}), quote: draft.quote, comment: draft.comment,
-          ...(validQuoteAnchor(draft.quoteAnchor) ? { quoteAnchor: draft.quoteAnchor } : {})
+          ...(validQuoteAnchor(draft.quoteAnchor) ? { quoteAnchor: draft.quoteAnchor } : {}), ...(typeof draft.expectedComment === 'string' ? {expectedComment:draft.expectedComment} : {})
         }])
     )
   } catch {
@@ -172,7 +175,7 @@ function draftFingerprint(draft: NoteDraft | null | undefined): string {
   if (!draft) return 'null'
   const anchor = (value: QuoteAnchor | undefined) => validQuoteAnchor(value) ? [value.start, value.end, value.prefix, value.suffix] : null
   return JSON.stringify([draft.quote, draft.comment, anchor(draft.quoteAnchor),
-    draft.quoteRange?.map(part => [part.blockId, part.blockKey, part.quote, anchor(part.quoteAnchor)]) ?? null])
+    draft.quoteRange?.map(part => [part.blockId, part.blockKey, part.quote, anchor(part.quoteAnchor)]) ?? null, draft.expectedComment ?? null])
 }
 
 /** Separate keys prevent two space windows from replacing one another's entire draft map. */
@@ -211,6 +214,27 @@ export function mergeNoteDraftChanges(previous: NoteDrafts, local: NoteDrafts, i
     else delete merged[key]
   }
   return merged
+}
+
+/** Fork the active local editor before accepting a peer's changed record or tombstone.
+ * Only the new copy is written; the peer's key remains owned by the peer. */
+export function mergeActiveNoteDrafts(previous: NoteDrafts, local: NoteDrafts, incoming: NoteDrafts, active: NoteDrafts, makeId: () => string = () => crypto.randomUUID()): { drafts: NoteDrafts; forks: Map<string, string> } {
+  const drafts = mergeNoteDraftChanges(previous, local, incoming), forks = new Map<string, string>()
+  const keys = new Set([...Object.keys(active), ...Object.keys(previous), ...Object.keys(local)])
+  for (const key of keys) {
+    if (!Object.hasOwn(active,key) && draftFingerprint(previous[key]) === draftFingerprint(local[key])) continue
+    const target = decodeNoteDraftKey(key), value = local[key] ?? active[key]
+    if (!target || draftFingerprint(previous[key]) === draftFingerprint(incoming[key]) || draftFingerprint(value) === draftFingerprint(incoming[key])) continue
+    if (incoming[key]) setDraft(drafts, key, incoming[key])
+    else delete drafts[key]
+    // A failed local discard is never authorization to delete a newer peer draft.
+    if (!value) continue
+    let copy: string
+    do { copy = JSON.stringify([target.sourcePath, target.lang, target.kind, target.target, {copy:makeId()}]) } while (Object.hasOwn(drafts, copy))
+    setDraft(drafts, copy, value)
+    forks.set(key, copy)
+  }
+  return { drafts, forks }
 }
 
 export function writeNoteDrafts(storage: Pick<Storage, 'setItem'>, drafts: NoteDrafts): boolean {

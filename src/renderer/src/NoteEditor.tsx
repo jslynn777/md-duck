@@ -2,7 +2,7 @@ import { useEffect, useRef } from 'react'
 import { Copy, X } from 'lucide-react'
 import type { Lang, NoteRangeAnchor } from '@shared/types'
 import type { QuoteAnchor } from '@shared/quote-anchor'
-import { useT } from './i18n'
+import { useT, useUi } from './i18n'
 import { useReadingLanguage } from './reading-languages'
 
 export type NoteEditorTarget = {
@@ -19,9 +19,10 @@ export type NoteEditorTarget = {
   originalComment: string
   unavailable: boolean
   warning?: string
+  conflictComment?: string
 }
 
-export function NoteEditor({ target, comment, hasDraft, persisted, saving, error, onComment, onSave, onClose, onDiscard, onCopy, onRestore, restoring }: {
+export function NoteEditor({ target, comment, hasDraft, persisted, saving, error, onComment, onSave, onClose, onDiscard, onCopy, onRestore, restoring, onAcceptLatest }: {
   target: NoteEditorTarget
   comment: string
   hasDraft: boolean
@@ -35,8 +36,10 @@ export function NoteEditor({ target, comment, hasDraft, persisted, saving, error
   onCopy: () => void
   onRestore?: () => void
   restoring?: boolean
+  onAcceptLatest?: () => void
 }) {
   const tr = useT()
+  const ui = useUi()
   const language = useReadingLanguage(target.lang, !target.unavailable)
   const ref = useRef<HTMLDivElement>(null)
   const textarea = useRef<HTMLTextAreaElement>(null)
@@ -77,7 +80,7 @@ export function NoteEditor({ target, comment, hasDraft, persisted, saving, error
     }
   }, [saving, restoring, error])
   const title = target.noteId ? tr('editNote') : tr('continueDraft')
-  const canSave = !saving && !target.unavailable && !!comment.trim() && (!target.noteId || comment !== target.originalComment)
+  const canSave = !saving && target.conflictComment === undefined && !target.unavailable && !!comment.trim() && (!target.noteId || comment !== target.originalComment)
   return (
     <div className="note-editor-backdrop" onMouseDown={(event) => { if (event.target === event.currentTarget) onClose() }}>
       <div className="note-editor" ref={ref} role="dialog" aria-modal="true" aria-labelledby="note-editor-title" onKeyDown={(event) => {
@@ -102,6 +105,11 @@ export function NoteEditor({ target, comment, hasDraft, persisted, saving, error
         <textarea id="note-editor-comment" ref={textarea} value={comment} disabled={saving} onChange={(event) => onComment(event.target.value)} placeholder={tr('notePlaceholder')} />
         {hasDraft && <p className="draft-hint">{tr(persisted ? 'draftKept' : 'draftSessionOnly')}</p>}
         {error && <p className="note-error" role="alert">{error}</p>}
+        {target.conflictComment !== undefined && <div className="note-editor-conflict">
+          <p>{ui === 'zh' ? '其他窗口保存的最新批注：' : 'Latest note saved in another window:'}</p>
+          <blockquote>{target.conflictComment}</blockquote>
+          {onAcceptLatest && <button className="btn small ghost" disabled={saving} onClick={onAcceptLatest}>{ui === 'zh' ? '已核对，继续编辑我的草稿' : 'Compared — continue with my draft'}</button>}
+        </div>}
         {error && onRestore && <button className="btn small ghost" disabled={restoring} onClick={onRestore}>{tr(restoring ? 'restoringReview' : 'restoreReview')}</button>}
         <div className="actions">
           <button className="btn small ghost" onClick={onCopy} disabled={!comment.trim()}><Copy size={14} />{tr('copyOne')}</button>

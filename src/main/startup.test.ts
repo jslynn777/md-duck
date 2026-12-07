@@ -89,6 +89,6 @@ describe('native title bars', () => {
   it('uses native Windows and Linux controls without macOS traffic lights', () => {
     expect(windowChrome('win32')).toEqual({ titleBarStyle: 'default' })
     expect(windowChrome('linux')).toEqual({ titleBarStyle: 'default' })
-    expect(windowChrome('darwin')).toEqual({ titleBarStyle: 'hiddenInset', trafficLightPosition: { x: 18, y: 18 } })
+    expect(windowChrome('darwin')).toEqual({ titleBarStyle: 'hiddenInset', trafficLightPosition: { x: 18, y: 18 }, tabbingIdentifier: 'md-duck-reader' })
   })
 })

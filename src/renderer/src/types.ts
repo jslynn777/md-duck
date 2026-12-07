@@ -6,6 +6,7 @@ import type { SelectionRect } from './selection-position'
 
 export type Selection = { block: Block; quote: string; lang: 'source' | 'zh'; x: number; y: number; anchor?: SelectionRect; sentence?: string; quoteAnchor?: QuoteAnchor; quoteRange?: NoteRangeAnchor[]; keyboard?: boolean }
 export type Popover = Selection & {
+  draftKey?: string
   mode: 'menu' | 'note' | 'gloss' | 'learn'; gloss?: string; detail?: string; loading?: boolean; busy?: boolean; sentence?: string
   lookupId?: string; sourcePath?: string; documentId?: string; dictionary?: DictionaryResult; dictionaryLoading?: boolean
   explanation?: WordExplanation; details?: WordExplanation; error?: string; detailError?: string; wordOccurrence?: string

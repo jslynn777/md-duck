@@ -362,7 +362,7 @@ export function createReviewStore(options: Options) {
       return { path: file, before, after: JSON.stringify({ ...value, notes, words, ...(wordExplanations ? { wordExplanations } : {}) }, null, 2) }
     }),
     saveNote: (path: string, note: Note) => mutate(path, (data) => ({ ...data, notes: [...data.notes.filter((n) => n.id !== note.id), note] })),
-    editNote: (path: string, id: string, comment: string) => mutate(path, (data) => ({ ...data, notes: editNoteComment(data.notes, id, comment) })),
+    editNote: (path: string, id: string, comment: string, expectedComment?: string) => mutate(path, (data) => ({ ...data, notes: editNoteComment(data.notes, id, comment, expectedComment) })),
     setNoteStatus: (path: string, id: string, status: Note['status']) => mutate(path, (data) => ({ ...data, notes: data.notes.map((n) => n.id === id ? { ...n, status, orphanReason: undefined } : n) })),
     deleteNote: (path: string, id: string) => mutate(path, (data) => ({ ...data, notes: data.notes.filter((n) => n.id !== id) })),
     readWordExplanation: (path: string, key: string) => transaction(path, async source => {

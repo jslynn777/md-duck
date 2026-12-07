@@ -1,6 +1,9 @@
 import { createContinuousReading } from '../../shared/continuous-reading'
 import { DocumentFind } from './DocumentFind'
 import { QuickSwitch } from './QuickSwitch'
+import { TemporaryFileNotice } from './TemporaryFileNotice'
+import { flushWindowBeforeClose } from './window-lifecycle'
+import { applyReviewUpdate, notesAfterRequest, reviewAfterRequest, type ReviewUpdate } from './review-sync'
 import { ParagraphEditor } from './ParagraphEditor'
 import { captureArticleSelection } from './article-selection'
 import { noteTaskPrompt } from '../../shared/note-task'
@@ -22,7 +25,7 @@ import { detectDocumentLanguage } from './document-language'
 import { ReadingLanguages, supportsEnglishTools } from './reading-languages'
 import { useSpeech } from './useSpeech'
 import logoMark from './assets/logo-mark.png'
-import { editNoteDraftKey, listNoteDrafts, noteDraftKey, readNoteDrafts, writeNoteDraftChanges, mergeNoteDraftChanges, isNoteDraftStorageKey, relocateNoteDraftKey, relocateNoteDrafts, relocateSpaceNoteDrafts, type NoteDraftEntry, type NoteDrafts } from './note-drafts'
+import { editNoteDraftKey, listNoteDrafts, noteDraftKey, readNoteDrafts, writeNoteDraftChanges, mergeActiveNoteDrafts, isNoteDraftStorageKey, relocateNoteDraftKey, relocateNoteDrafts, relocateSpaceNoteDrafts, type NoteDraftEntry, type NoteDrafts } from './note-drafts'
 import { NotesPanel } from './NotesPanel'
 import { NoteEditor, type NoteEditorTarget } from './NoteEditor'
 import { noteReadMode, resolveNoteBlock } from './note-location'
@@ -172,6 +175,14 @@ export function App() {
   const relocatedOpenRef = useRef<string | null>(null)
   const latestStateRef = useRef(state)
   const lastLibraryRevision = useRef(0)
+  const reviewUpdates = useRef(new Map<string, ReviewUpdate>())
+  const historyNavigating = useRef(false)
+  const historyNavigationRef = useRef<(direction: 'back' | 'forward') => void>(() => undefined)
+  historyNavigationRef.current = direction => { void navigateHistory(direction) }
+  const openRequestedRef = useRef<(kind: 'file' | 'folder') => void>(() => undefined)
+  openRequestedRef.current = kind => { void openRequested(kind) }
+  const windowFlushRef = useRef<(requestId: string) => void>(() => undefined)
+  windowFlushRef.current = requestId => { void flushWindow(requestId) }
   latestStateRef.current = state
 
   const readingPosition = useReadingPosition({ root: scrollRef, scope: state?.activeSpaceId ?? state?.root ?? '', path: doc?.sourcePath,
@@ -208,10 +219,13 @@ export function App() {
       try {
         await flushedPosition
         if (request !== documentRequest.current) return null
+        const reviewBeforeRead = reviewUpdates.current.get(path)
         const opened = await window.api.openDoc(path)
         if (request !== documentRequest.current) return null
         prevText.current = new Map()
-        const next = hydrate(opened)
+        const latestReview = reviewUpdates.current.get(path)
+        const parsed = hydrate(opened)
+        const next = latestReview && latestReview !== reviewBeforeRead ? applyReviewUpdate(parsed, latestReview) : parsed
         if (readingRestoreRef.current?.request === request) {
           const restore = readingRestoreRef.current
           if (restore.key && ![...next.source.blocks, ...(next.zh?.blocks ?? [])].some(block => block.key === restore.key)) restore.key = latestStateRef.current?.scroll[path]
@@ -258,7 +272,7 @@ export function App() {
       restoreSpaceDraftAliases(next)
       setState(next)
       if (next.libraryChange) libraryChangeRef.current(next.libraryChange)
-      const target = openPath ?? (next.root ? next.library.find((entry) => !entry.archived)?.path ?? null : null)
+      const target = openPath
       if (target && (changedSpace || activeContextRef.current.sourcePath !== target)) void openDoc(target)
       else if (target) return
       else {
@@ -283,7 +297,7 @@ export function App() {
       setState(next)
       if (!next.root && (next.spaces?.length ?? 0) > 0) setSpacesOpen(true)
       if (next.libraryChange) libraryChangeRef.current(next.libraryChange)
-      const target = next.openPath ?? (next.root ? next.library.find((entry) => !entry.archived)?.path ?? null : null)
+      const target = next.openPath ?? null
       if (target) void openDoc(target)
     }).catch(() => setStartupError(true))
   }, [openDoc])
@@ -325,8 +339,9 @@ export function App() {
     const translationMoved = !!doc && doc.sourcePath === context.sourcePath && !!currentEntry && (doc.zhPath ?? null) !== currentEntry.zhPath
     let nextPop = activeMoved && context.pop?.mode === 'learn' ? null : context.pop
     if (activeMoved && context.pop?.mode === 'note' && context.sourcePath && nextPath) {
-      const originalKey = noteDraftKey(context.sourcePath, context.pop.lang, context.pop.block)
+      const originalKey = context.pop.draftKey ?? noteDraftKey(context.sourcePath, context.pop.lang, context.pop.block)
       const mappedKey = relocateNoteDraftKey(originalKey, moves)
+      if (context.pop.draftKey) nextPop = {...context.pop,draftKey:mappedKey}
       if (oldDrafts[originalKey] && nextDrafts[mappedKey] !== oldDrafts[originalKey]) {
         const target = context.pop
         nextEditor = { sourcePath: nextPath, documentId: doc?.documentId, draftKey: originalKey, quote: target.quote, lang: target.lang,
@@ -380,6 +395,15 @@ export function App() {
     const offManaged = window.api.onLibraryChange((change) => libraryChangeRef.current(change))
     const offStatus = window.api.onDocStatus(() => setStatus('updating'))
     const offDoc = window.api.onDoc((update) => updateRef.current(update))
+    const offReview = window.api.onReview(update => {
+      reviewUpdates.current.delete(update.sourcePath)
+      reviewUpdates.current.set(update.sourcePath, update)
+      if (reviewUpdates.current.size > 100) reviewUpdates.current.delete(reviewUpdates.current.keys().next().value!)
+      setDoc(current => current ? applyReviewUpdate(current, update) : current)
+    })
+    const offHistory = window.api.onHistoryNavigate(direction => historyNavigationRef.current(direction))
+    const offOpenRequested = window.api.onOpenRequested(kind => openRequestedRef.current(kind))
+    const offWindowFlush = window.api.onWindowFlush(requestId => windowFlushRef.current(requestId))
     const offSpaces = window.api.onSpaces((spaces) => {
       rememberSpaceRoots(spaces)
       setState(current => current ? { ...current, spaces } : current)
@@ -391,6 +415,10 @@ export function App() {
       offManaged()
       offStatus()
       offDoc()
+      offReview()
+      offHistory()
+      offOpenRequested()
+      offWindowFlush()
       offSpaces()
       offOverview()
     }
@@ -582,10 +610,31 @@ export function App() {
       if (!isNoteDraftStorageKey(event.key)) return
       try {
         const incoming = readNoteDrafts(window.localStorage)
-        const merged = mergeNoteDraftChanges(storedDraftsRef.current, draftsRef.current, incoming)
+        const context = activeContextRef.current, active: NoteDrafts = {}
+        const popup = context.pop, editor = context.noteEditor
+        if (popup?.mode === 'note' && context.sourcePath) {
+          const key = popup.draftKey ?? noteDraftKey(context.sourcePath, popup.lang, popup.block)
+          active[key] = { quote: popup.quote, comment: '', quoteAnchor: popup.quoteAnchor, quoteRange: popup.quoteRange }
+        }
+        if (editor) active[editor.draftKey] = { quote: editor.quote, comment: editor.originalComment, quoteAnchor: editor.quoteAnchor, quoteRange: editor.quoteRange, ...(editor.noteId ? {expectedComment:editor.originalComment} : {}) }
+        const {drafts:merged,forks} = mergeActiveNoteDrafts(storedDraftsRef.current, draftsRef.current, incoming, active)
         storedDraftsRef.current = incoming
-        draftsRef.current = merged
-        setDrafts(merged)
+        if (forks.size) {
+          const popupKey = popup && context.sourcePath ? popup.draftKey ?? noteDraftKey(context.sourcePath, popup.lang, popup.block) : ''
+          const nextPopup = popup && forks.has(popupKey) ? {...popup,draftKey:forks.get(popupKey)!} : popup
+          const nextEditor = editor && forks.has(editor.draftKey) ? {...editor,draftKey:forks.get(editor.draftKey)!} : editor
+          if (nextPopup !== popup) setPop(nextPopup)
+          if (nextEditor !== editor) setNoteEditor(nextEditor)
+          activeContextRef.current = {...context,pop:nextPopup,noteEditor:nextEditor}
+          const saving = pendingNoteSave.current
+          if (saving && forks.has(saving.draftKey)) {
+            saving.draftKey = forks.get(saving.draftKey)!
+            if (saving.target === popup && nextPopup) saving.target = nextPopup
+            else if (saving.target === editor && nextEditor) saving.target = nextEditor
+          }
+          setNoteError(latestStateRef.current?.prefs.ui === 'zh' ? '另一窗口更新了此草稿。你的输入已保留为独立副本，两份都可以继续编辑。' : 'Another window changed this draft. Your input is kept as a separate copy; both versions remain available.')
+        }
+        persistDrafts(merged)
       } catch { /* This window retains its in-memory drafts when storage is unavailable. */ }
     }
     window.addEventListener('storage', sync)
@@ -594,7 +643,7 @@ export function App() {
 
   useEffect(() => {
     const guard = (event: BeforeUnloadEvent) => {
-      if (!draftPersistedRef.current && listNoteDrafts(draftsRef.current).length > 0) {
+      if (paragraphEditingRef.current || !draftPersistedRef.current && listNoteDrafts(draftsRef.current).length > 0) {
         event.preventDefault()
         event.returnValue = ''
       }
@@ -605,7 +654,7 @@ export function App() {
 
   const notes = doc?.notes ?? EMPTY_NOTES
   const openNotes = notes.filter((note) => note.status !== 'resolved')
-  const activeDraftKey = doc && pop ? noteDraftKey(doc.sourcePath, pop.lang, pop.block) : ''
+  const activeDraftKey = doc && pop ? pop.draftKey ?? noteDraftKey(doc.sourcePath, pop.lang, pop.block) : ''
   const activeDraft = drafts[activeDraftKey]
   const draftEntries = useMemo(() => listNoteDrafts(drafts).filter(entry => !state?.root || pathInSpace(draftPathInCurrentSpace(entry), state.root)), [drafts,state?.root,state?.spaces,state?.spaceRootAliases])
   const panelDrafts = useMemo(() => draftEntries.map((entry) => {
@@ -623,7 +672,7 @@ export function App() {
 
   const documentChanges = state?.library.find(entry => entry.path === doc?.sourcePath)?.changes
   const hasCurrentDrafts = panelDrafts.some(draft => draft.isCurrent) || !!paragraphEdit && paragraphEdit.path === doc?.sourcePath
-  const documentStatus = useMemo(() => <>{doc && !doc.missing && <ChangeReview key={doc.documentId ?? doc.sourcePath}
+  const documentStatus = useMemo(() => <>{state?.temporaryFile && doc && <TemporaryFileNotice path={state.temporaryFile} ui={ui} onAddFolder={addTemporaryFolder} />}{doc && !doc.missing && <ChangeReview key={doc.documentId ?? doc.sourcePath}
           sourcePath={doc.sourcePath} documentId={doc.documentId} sourceText={doc.sourceText} zhText={doc.zhText}
           version={doc.assetVersion} summary={documentChanges} ui={ui}
           autoShowRevision={reviewRequest?.sourcePath === doc.sourcePath ? reviewRequest.token : undefined} onInlineChanges={setInlineChanges} hasDrafts={hasCurrentDrafts} onLocate={locateChange} onClose={() => setChangeFocus(null)} onReload={() => void openDoc(doc.sourcePath, true)} />}{doc && !doc.missing && (
@@ -651,7 +700,7 @@ export function App() {
                 setTranslationRequested(null)
               }}
             />
-          )}</>, [doc, documentChanges, hasCurrentDrafts, state?.hasKey, ui, mode, reviewRequest, translationRequested, openDoc])
+          )}</>, [doc, documentChanges, hasCurrentDrafts, state?.hasKey, ui, mode, reviewRequest, translationRequested, openDoc, state?.temporaryFile])
 
 
   if (!state) {
@@ -669,7 +718,7 @@ export function App() {
     )
   }
 
-  const quickDialog = quickOpen && <QuickSwitch articles={state.library} spaces={state.spaces ?? []} ui={ui} onChoose={target => { if (target.kind === 'article') void openDoc(target.id); else void switchToSpace(target.id).catch(error => flashToast(spaceError(error,ui))) }} onClose={() => setQuickOpen(false)} />
+  const quickDialog = quickOpen && <QuickSwitch articles={state.library} spaces={state.spaces ?? []} ui={ui} onChoose={(target, newWindow) => { if (target.kind === 'article') { if (newWindow) void openArticleWindow(target.id); else void openDoc(target.id) } else if (newWindow) void window.api.openSpaceWindow(target.id).catch(error => flashToast(spaceError(error,ui))); else void switchToSpace(target.id).catch(error => flashToast(spaceError(error,ui))) }} onClose={() => setQuickOpen(false)} />
   const settingsDialog = settingsOpen && <SettingsModal
     state={state} onPrefs={savePrefs} aiSettings={aiSettings} onAISettings={applyAISettings}
     onClose={() => setSettingsOpen(false)}
@@ -709,7 +758,7 @@ export function App() {
               speakText('words', script)
             }
           }}
-          onDelete={(id) => void window.api.deleteWord(doc.sourcePath, id, doc.documentId).then((words) => setWords(words, doc.sourcePath)).catch(reportReviewError)}
+          onDelete={(id) => void updateWords(doc.sourcePath, () => window.api.deleteWord(doc.sourcePath, id, doc.documentId)).catch(reportReviewError)}
           onClose={() => setWordsOpen(false)}
         />
       ) : <p className="work-drawer-empty">{ui === 'zh' ? '打开一篇文章，查看收集的单词。' : 'Open an article to view its vocabulary.'}</p>
@@ -728,13 +777,13 @@ export function App() {
             setNotesOpen(false); setWordsOpen(false); setCodexOpen(true); void codex.check().catch(() => {})
           }}
           onCopy={(list) => void copyTasks(list)}
-          onStatus={(id, s) => { if (doc) void window.api.setNoteStatus(doc.sourcePath, id, s, doc.documentId).then((result) => setNotes(result, doc.sourcePath)).catch(reportReviewError) }}
-          onDelete={(id) => { if (doc) void window.api.deleteNote(doc.sourcePath, id, doc.documentId).then((result) => setNotes(result, doc.sourcePath)).catch(reportReviewError) }}
+          onStatus={(id, s) => { if (doc) void updateNotes(doc.sourcePath, () => window.api.setNoteStatus(doc.sourcePath, id, s, doc.documentId)).catch(reportReviewError) }}
+          onDelete={(id) => { if (doc) void updateNotes(doc.sourcePath, () => window.api.deleteNote(doc.sourcePath, id, doc.documentId)).catch(reportReviewError) }}
           onClose={() => setNotesOpen(false)}
         />
       ) : <p className="work-drawer-empty">{ui === 'zh' ? '打开一篇文章，查看和整理批注。' : 'Open an article to review its notes.'}</p>
 
-  if (!state.root && listNoteDrafts(drafts).length === 0) {
+  if (!state.root && !doc && !state.temporaryFile && listNoteDrafts(drafts).length === 0) {
     return (
       <UiProvider value={ui}>
         <Welcome dragOver={dragOver} setDragOver={setDragOver} onDrop={onDropPath} noRoot onPrefs={savePrefs} onSettings={() => setSettingsOpen(true)} onGuide={() => setGuideOpen(true)} />
@@ -790,6 +839,7 @@ export function App() {
         onPrefs={savePrefs}
         onJump={jumpToHeading}
         onPickRoot={() => void showSpaces()}
+        onOpenNewWindow={path => void openArticleWindow(path)}
         onFileMenu={(path, position) => void showFileMenu(path, position)}
         onLibraryChange={(change) => libraryChangeRef.current(change)}
         onError={flashToast}
@@ -865,7 +915,7 @@ export function App() {
               onRestore={() => void restoreReview()}
               onRevealLegacy={() => void window.api.revealLegacyReview(doc.sourcePath).catch(reportReviewError)}
               onCloseDocument={closeDocument}
-              onAssociated={setNotes}
+              onAssociated={(_result, path) => { void refreshReviewState(path) }}
               onSpeak={speakBlock}
               onSelect={(block, quote, lang, rect, sentence, quoteAnchor, quoteRange) => {
                 editingRef.current = true
@@ -955,6 +1005,7 @@ export function App() {
           error={noteError}
           onComment={updateEditorDraft}
           onSave={() => void saveEditorNote()}
+          onAcceptLatest={acceptLatestNoteBaseline}
           onClose={() => setNoteEditor(null)}
           onRestore={doc?.sourcePath === noteEditor.sourcePath && doc.notesMissing ? () => void restoreReview() : undefined}
           restoring={restoringReview}
@@ -1193,6 +1244,43 @@ export function App() {
     finally { spaceSwitchPending.current = false }
   }
 
+  async function openArticleWindow(path: string) {
+    try { await window.api.openDocInNewWindow(path) }
+    catch (reason) { flashToast(spaceError(reason, latestStateRef.current?.prefs.ui ?? 'zh')) }
+  }
+
+  async function addTemporaryFolder() {
+    await prepareSpaceChange()
+    const opened = await window.api.addTemporaryFolder()
+    if (opened) applyState(opened.state, opened.openPath)
+  }
+
+  async function navigateHistory(direction: 'back' | 'forward') {
+    if (historyNavigating.current) return
+    historyNavigating.current = true
+    try {
+      readingPosition.capture()
+      await prepareSpaceChange()
+      const opened = await window.api.navigateHistory(direction)
+      if (opened) applyState(opened.state, opened.openPath)
+    } catch (reason) { flashToast(spaceError(reason, latestStateRef.current?.prefs.ui ?? 'zh')) }
+    finally { historyNavigating.current = false }
+  }
+
+  async function openRequested(kind: 'file' | 'folder') {
+    try {
+      readingPosition.capture()
+      await prepareSpaceChange()
+      const opened = await (kind === 'file' ? window.api.pickFile() : window.api.pickRoot())
+      applyState(opened.state, opened.openPath)
+    } catch (reason) { flashToast(spaceError(reason, latestStateRef.current?.prefs.ui ?? 'zh')) }
+  }
+
+  async function flushWindow(requestId: string) {
+    await flushWindowBeforeClose(requestId, {capture:readingPosition.capture,flush:flushReadingPosition,
+      persist:()=>persistDrafts(draftsRef.current),complete:window.api.completeWindowFlush})
+  }
+
   async function addSpace() {
     if (spaceSwitchPending.current || spaceTransitionRef.current?.phase === 'opening') throw new Error('SPACE_SWITCH_BUSY')
     spaceSwitchPending.current = true
@@ -1225,11 +1313,21 @@ export function App() {
     void savePrefs({ mode: next })
   }
 
-  function setNotes(result: NotesResult, sourcePath?: string) {
+  async function updateNotes(sourcePath: string, operation: () => Promise<NotesResult>) {
+    const before = reviewUpdates.current.get(sourcePath)
+    const result = await operation()
     setDoc((current) => {
-      if (!current || sourcePath && current.sourcePath !== sourcePath) return current
-      return { ...current, notesMissing: result.notesMissing, reviewIssue: result.reviewIssue, legacyUnassigned: result.legacyUnassigned, words: result.words ?? current.words, notes: reconcileNotes(result.notes, current.source.blocks, current.zh?.blocks ?? null) }
+      if (!current || current.sourcePath !== sourcePath) return current
+      const accepted = notesAfterRequest(result, before, reviewUpdates.current.get(sourcePath))
+      return { ...current, notesMissing: accepted.notesMissing, reviewIssue: accepted.reviewIssue, legacyUnassigned: accepted.legacyUnassigned, words: accepted.words ?? current.words, notes: reconcileNotes(accepted.notes, current.source.blocks, current.zh?.blocks ?? null) }
     })
+    return notesAfterRequest(result, before, reviewUpdates.current.get(sourcePath))
+  }
+
+  async function updateWords(sourcePath: string, operation: () => Promise<LearnedWord[]>) {
+    const before = reviewUpdates.current.get(sourcePath)
+    const result = await operation()
+    setDoc(current => current?.sourcePath === sourcePath ? {...current,words:reviewAfterRequest(result,before,reviewUpdates.current.get(sourcePath),value=>value.words)} : current)
   }
 
   function reviewError(error: unknown, fallback: 'noteSaveFailed' | 'wordSaveFailed' = 'noteSaveFailed') {
@@ -1258,7 +1356,7 @@ export function App() {
 
   async function refreshReviewState(path: string) {
     if (activeContextRef.current.sourcePath !== path) return
-    try { setNotes(await window.api.getNotes(path), path) } catch { /* Keep the original save error visible. */ }
+    try { return await updateNotes(path, () => window.api.getNotes(path)) } catch { /* Keep the original save error visible. */ }
   }
 
   function closeDocument() {
@@ -1305,8 +1403,7 @@ export function App() {
     const path = doc.sourcePath
     setRestoringReview(true)
     try {
-      const result = await window.api.restoreNotes(path, doc?.documentId)
-      setNotes(result, path)
+      await updateNotes(path, () => window.api.restoreNotes(path, doc?.documentId))
       if (activeContextRef.current.sourcePath === path) {
         setNoteError('')
         flashToast(t(ui, 'reviewRestored'))
@@ -1361,9 +1458,10 @@ export function App() {
   function beginNote(target: Popover) {
     setNoteEditor(null)
     editingRef.current = true
-    const draft = doc ? drafts[noteDraftKey(doc.sourcePath, target.lang, target.block)] : undefined
+    const draftKey = doc ? target.draftKey ?? noteDraftKey(doc.sourcePath, target.lang, target.block) : undefined
+    const draft = draftKey ? drafts[draftKey] : undefined
     setNoteError('')
-    setPop({ ...target, mode: 'note', quote: draft?.quote ?? target.quote, quoteAnchor: draft ? draft.quoteAnchor : target.quoteAnchor, quoteRange: draft ? draft.quoteRange : target.quoteRange })
+    setPop({ ...target, draftKey, mode: 'note', quote: draft?.quote ?? target.quote, quoteAnchor: draft ? draft.quoteAnchor : target.quoteAnchor, quoteRange: draft ? draft.quoteRange : target.quoteRange })
   }
 
   function persistDrafts(next: NoteDrafts) {
@@ -1412,7 +1510,7 @@ export function App() {
 
   function updateDraft(comment: string) {
     if (!doc || !pop) return
-    const key = noteDraftKey(doc.sourcePath, pop.lang, pop.block)
+    const key = pop.draftKey ?? noteDraftKey(doc.sourcePath, pop.lang, pop.block)
     const next = { ...draftsRef.current }
     if (comment) next[key] = { quote: pop.quote, comment, quoteAnchor: pop.quoteAnchor, quoteRange: pop.quoteRange }
     else delete next[key]
@@ -1421,9 +1519,10 @@ export function App() {
   }
 
   function discardDraft(key: string) {
-    const next = { ...draftsRef.current }
+    const previous = draftsRef.current
+    const next = { ...previous }
     delete next[key]
-    persistDrafts(next)
+    if (!persistDrafts(next)) { draftsRef.current = previous; setDrafts(previous) }
   }
 
   function draftLocation(entry: NoteDraftEntry) {
@@ -1447,7 +1546,7 @@ export function App() {
       sourcePath: doc.sourcePath, documentId: doc.documentId, draftKey, noteId: note.id,
       quote: draftsRef.current[draftKey]?.quote ?? note.quote, lang: note.quoteLang,
       blockId: note.blockId, blockKey: location.block?.key ?? note.blockKey, quoteAnchor: draftsRef.current[draftKey]?.quoteAnchor ?? note.quoteAnchor, quoteRange: draftsRef.current[draftKey]?.quoteRange ?? note.quoteRange,
-      originalComment: note.comment, unavailable: false,
+      originalComment: draftsRef.current[draftKey]?.expectedComment ?? note.comment, unavailable: false,
       warning: location.block ? undefined : t(ui, 'originalUnavailable')
     })
   }
@@ -1474,7 +1573,7 @@ export function App() {
       sourcePath, documentId: current?.documentId, draftKey: key, quote: entry.quote, lang: entry.lang, quoteAnchor: saved?.quoteAnchor ?? entry.quoteAnchor, quoteRange: saved?.quoteRange ?? entry.quoteRange,
       noteId: entry.kind === 'note' ? entry.target : undefined,
       blockId: entry.kind !== 'note' && location.block ? location.block.id : target.blockId, blockKey: location.block?.key ?? target.blockKey,
-      originalComment: saved?.comment ?? '',
+      originalComment: entry.expectedComment ?? saved?.comment ?? '',
       unavailable: !current || (entry.kind === 'note' ? !saved : !location.block),
       warning: !current ? t(ui, 'originalUnavailable')
         : entry.kind === 'note' && !saved ? t(ui, 'noteDeleted')
@@ -1489,7 +1588,7 @@ export function App() {
     if (!noteEditor) return
     const next = { ...draftsRef.current }
     if (noteEditor.noteId ? comment === noteEditor.originalComment : !comment) delete next[noteEditor.draftKey]
-    else next[noteEditor.draftKey] = { quote: noteEditor.quote, comment, quoteAnchor: noteEditor.quoteAnchor, quoteRange: noteEditor.quoteRange }
+    else next[noteEditor.draftKey] = { quote: noteEditor.quote, comment, quoteAnchor: noteEditor.quoteAnchor, quoteRange: noteEditor.quoteRange, ...(noteEditor.noteId ? {expectedComment:noteEditor.originalComment} : {}) }
     persistDrafts(next)
     setNoteError('')
   }
@@ -1580,17 +1679,12 @@ export function App() {
         blockId: target.block.id,
         createdAt: saved?.createdAt ?? new Date().toISOString()
       }
-      const words = await window.api.saveWord(sourcePath, entry, target.documentId)
-      setDoc((current) => current?.sourcePath === sourcePath ? { ...current, words } : current)
+      await updateWords(sourcePath, () => window.api.saveWord(sourcePath, entry, target.documentId))
     } catch (error) {
       const message = reviewError(error, 'wordSaveFailed')
       updateWordCard(target, { error: message })
       flashToast(message)
     }
-  }
-
-  function setWords(words: LearnedWord[], sourcePath: string) {
-    setDoc((current) => (current?.sourcePath === sourcePath ? { ...current, words } : current))
   }
 
   function translateBlock(block: Block, lang: 'source' | 'zh') {
@@ -1628,7 +1722,7 @@ export function App() {
       quote: pop.quote, quoteLang: pop.lang, quoteAnchor: pop.quoteAnchor, quoteRange: pop.quoteRange, comment: comment.trim(),
       createdAt: new Date().toISOString(), status: 'open'
     }
-    await commitNote(doc.sourcePath, note, noteDraftKey(doc.sourcePath, pop.lang, pop.block), comment, pop)
+    await commitNote(doc.sourcePath, note, pop.draftKey ?? noteDraftKey(doc.sourcePath, pop.lang, pop.block), comment, pop)
   }
 
   async function commitNote(sourcePath: string, note: Note, draftKey: string, comment: string, target: Popover | NoteEditorTarget) {
@@ -1644,12 +1738,9 @@ export function App() {
       return active.sourcePath === saving.sourcePath && (active.pop === saving.target || active.noteEditor === saving.target)
     }
     try {
-      const result = isEdit
-        ? await window.api.editNote(sourcePath, note.id, comment, doc?.documentId ?? target.documentId)
-        : await window.api.saveNote(sourcePath, note, doc?.documentId ?? target.documentId)
-      setDoc((current) => current?.sourcePath === saving.sourcePath
-        ? { ...current, notesMissing: result.notesMissing, reviewIssue: result.reviewIssue, legacyUnassigned: result.legacyUnassigned, words: result.words ?? current.words, notes: reconcileNotes(result.notes, current.source.blocks, current.zh?.blocks ?? null) }
-        : current)
+      await updateNotes(sourcePath, () => isEdit
+        ? window.api.editNote(sourcePath, note.id, comment, doc?.documentId ?? target.documentId, (target as NoteEditorTarget).originalComment)
+        : window.api.saveNote(sourcePath, note, doc?.documentId ?? target.documentId))
       // Only clear the exact revision that reached disk.
       if (draftsRef.current[saving.draftKey]?.comment === comment) discardDraft(saving.draftKey)
       if (stillEditing()) {
@@ -1661,9 +1752,14 @@ export function App() {
       }
       flashToast(t(ui, isEdit ? 'noteUpdated' : 'noteAdded'))
     } catch (error) {
-      const message = error instanceof Error && error.message.includes('ERR_NOTE_MISSING')
-        ? t(ui, 'noteDeleted') : reviewError(error, 'noteSaveFailed')
-      if (error instanceof Error && error.message.includes('REVIEW_')) await refreshReviewState(saving.sourcePath)
+      const conflict = error instanceof Error && error.message.includes('ERR_NOTE_CONFLICT')
+      const message = conflict ? (ui === 'zh' ? '另一窗口已修改这条批注。你的草稿已保留，请先核对最新内容。' : 'Another window changed this note. Your draft is preserved; compare the latest note before saving.')
+        : error instanceof Error && error.message.includes('ERR_NOTE_MISSING') ? t(ui, 'noteDeleted') : reviewError(error, 'noteSaveFailed')
+      if (error instanceof Error && (conflict || error.message.includes('REVIEW_'))) {
+        const refreshed = await refreshReviewState(saving.sourcePath)
+        const latest = refreshed?.notes.find(item => item.id === note.id)
+        if (conflict && latest && stillEditing()) setNoteEditor(current => current?.noteId === note.id && current.sourcePath === saving.sourcePath ? {...current,conflictComment:latest.comment} : current)
+      }
       if (stillEditing()) setNoteError(message)
       else flashToast(message)
     } finally {
@@ -1671,6 +1767,17 @@ export function App() {
       if (pendingNoteSave.current === saving) pendingNoteSave.current = null
       setNoteSaving(false)
     }
+  }
+
+  function acceptLatestNoteBaseline() {
+    const editor = activeContextRef.current.noteEditor
+    if (!editor || editor.conflictComment === undefined) return
+    const comment = draftsRef.current[editor.draftKey]?.comment ?? editor.originalComment
+    const next = {...editor,originalComment:editor.conflictComment,conflictComment:undefined}
+    persistDrafts({...draftsRef.current,[editor.draftKey]:{quote:editor.quote,comment,quoteAnchor:editor.quoteAnchor,quoteRange:editor.quoteRange,expectedComment:next.originalComment}})
+    activeContextRef.current = {...activeContextRef.current,noteEditor:next}
+    setNoteEditor(next)
+    setNoteError('')
   }
 
   async function copyTasks(list: Note[]) {

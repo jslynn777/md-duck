@@ -1,16 +1,17 @@
-import { app, BrowserWindow, dialog, ipcMain, Menu, nativeImage, nativeTheme, protocol, safeStorage, shell } from 'electron'
+import { app, BrowserWindow, dialog, ipcMain, Menu, MenuItem, nativeImage, nativeTheme, protocol, safeStorage, screen, shell } from 'electron'
+import { createHash, randomUUID } from 'node:crypto'
 import { appendFileSync, mkdirSync, promises as fs } from 'node:fs'
 import { basename, dirname, extname, isAbsolute, join, relative, resolve } from 'node:path'
 import iconPath from './icon.png?asset'
 import { t } from '../shared/i18n'
 import { DEFAULT_MODEL, type AppState, type Preferences } from '../shared/types'
 import { spaceContextPrompt, spaceOpenUrl, type SpaceRecord, type SpaceSummary, type SpaceTarget } from '../shared/spaces'
-import { globalPreferencePatch } from '../shared/preferences'
+import { globalPreferencePatch, spacePreferencePatch } from '../shared/preferences'
 import { createGlobalPreferences } from './global-preferences'
 import { createSpacesStore, spaceRootKey, spaceRootsOverlap } from './spaces-store'
 import { createSpaceAssetRegistry } from './space-assets'
 import { createSpaceLaunchData, parseSpaceLaunchData, parseSpaceOpenUrl, parseSpaceTargetArgs, resolveSpaceArticle } from './space-target'
-import { createReaderSession, READER_CHANNELS, type ReaderSession } from './reader-session'
+import { createReaderSession, READER_CHANNELS, type ReaderSession, type ReaderViewSeed } from './reader-session'
 import { readReaderSettings, type ReaderSettings } from './space-settings'
 import { createSettingsWriter, defaultUiLanguage } from './settings-store'
 import { createAIService, requestChat } from './ai-service'
@@ -21,6 +22,11 @@ import { isSpaceAgentEngine, type SpaceAgentEngine, type SpaceAgentRunner } from
 import { createStartup } from './startup'
 import { createStartupProbe } from './startup-probe'
 import { windowChrome } from './window-options'
+import { nextWindowGeometry, restoreWindowGeometry, type WindowBounds } from './window-layout'
+import { createWindowStateStore, type SavedReaderWindow } from './window-state-store'
+import { articleWindowTarget, fileWindowTarget, hasOtherReaderWindows, readerWindowTitle } from './window-routing'
+import { createWindowFlushGate } from './window-flush'
+import { createNativeTabGroups, mergeNativeReaderWindows } from './native-window-tabs'
 import { prepareExampleLibrary } from './example-library'
 import { resolveSourcePath } from './document-translation'
 import { snapshotCodexFiles } from './codex-file-snapshot'
@@ -54,6 +60,24 @@ const mutatingSpaces = new Set<string>()
 const failedSessions = new Set<string>()
 const bindings = new Map<number, ReaderSession>()
 const windows = new Set<BrowserWindow>()
+const viewFlushGate = createWindowFlushGate({ send: (windowId, requestId) => {
+  const win = [...windows].find(target => target.id === windowId && !target.isDestroyed())
+  if (!win) throw new Error('ERR_WINDOW_FLUSH')
+  win.webContents.send('window:flush-request', requestId)
+} })
+const closingWindows = new Set<number>()
+const preparedToClose = new Set<number>()
+const windowIds = new Map<number, string>()
+const nativeTabWindows = new Set<number>()
+const nativeTabGroups = createNativeTabGroups()
+const windowStateStore = createWindowStateStore(join(userData, 'reader-windows.json'))
+let restoreWindows: SavedReaderWindow[] = []
+let recentBounds: WindowBounds | undefined
+let windowStateLoaded = false
+let windowStateWritable = true
+let windowStateTimer: NodeJS.Timeout | undefined
+let restoringWindows = true
+let lastFocusedWindowId: number | undefined
 const registered = new Set<string>()
 const homeDefaultsWriter = createSettingsWriter(join(userData, 'home-settings.json'))
 let lastActiveSession: ReaderSession | undefined
@@ -66,6 +90,7 @@ let quitting = false
 let quitSaved = false
 let summaryTimer: NodeJS.Timeout | undefined
 let operationTail: Promise<unknown> = Promise.resolve()
+let menuSignature = ''
 const pendingTargets: SpaceTarget[] = []
 let invalidTarget = false
 
@@ -158,27 +183,82 @@ function broadcastSpaces() {
   }, 60)
 }
 function opened(win: BrowserWindow) {
-  const state = sessionFor(win).state()
+  const state = sessionFor(win).state(win.id)
   return { state, openPath: state.openPath }
 }
 function notifyState(win: BrowserWindow) { if (!win.isDestroyed()) win.webContents.send('state:changed', opened(win)) }
 function setWindowTitle(win: BrowserWindow, session: ReaderSession) {
-  const name = session.id ? recordFor(session.id).name : ''
-  win.setTitle(name ? `${name} — MD Duck` : 'MD Duck')
+  if (win.isDestroyed()) return
+  const state = session.state(win.id)
+  const article = state.openPath ? state.library.find(entry => entry.path === state.openPath)?.title ?? basename(state.openPath) : undefined
+  const name = session.id ? store.snapshot().spaces.find(space => space.id === session.id)?.name : undefined
+  const title = readerWindowTitle(article, name)
+  if (win.getTitle() !== title) win.setTitle(title)
+  if (process.platform === 'darwin') win.setRepresentedFilename(state.openPath ?? '')
+  traceSpaceRuntime('window-title', { windowId: win.id, title: win.getTitle(), bounds: win.getBounds(), openPath: state.openPath, spaceId: session.id })
 }
-function attach(win: BrowserWindow, session: ReaderSession) {
-  bindings.get(win.id)?.attach(null)
+function attach(win: BrowserWindow, session: ReaderSession, seed?: ReaderViewSeed) {
+  bindings.get(win.id)?.detach(win.id)
   bindings.set(win.id, session)
-  session.attach(win)
+  session.attach(win, seed)
   lastActiveSession = session
   setWindowTitle(win, session)
   buildMenu()
   broadcastSpaces()
+  scheduleWindowState()
+}
+
+function savedWindows(): SavedReaderWindow[] {
+  return [...windows].filter(win => !win.isDestroyed() && bindings.has(win.id))
+    .sort((a, b) => Number(b.id === lastFocusedWindowId) - Number(a.id === lastFocusedWindowId)).map(win => {
+    const session = sessionFor(win), view = session.viewSnapshot(win.id), state = session.state(win.id)
+    const scroll = Object.fromEntries(Object.entries(view.scroll).slice(-1000))
+    // Keep the current passage even if an old, long-lived library has many historical positions.
+    if (view.openPath && view.scroll[view.openPath]) scroll[view.openPath] = view.scroll[view.openPath]
+    if (Object.keys(scroll).length > 1000) delete scroll[Object.keys(scroll).find(path => path !== view.openPath)!]
+    return { id: windowIds.get(win.id)!, kind: session.id ? 'space' as const : state.temporaryFile ? 'temporary' as const : 'home' as const,
+      ...(session.id ? { spaceId: session.id } : {}), ...(state.temporaryFile ? { temporaryFile: state.temporaryFile } : {}),
+      openPath: view.openPath, prefs: spacePreferencePatch(view.prefs), scroll, history: view.history, bounds: win.getNormalBounds() }
+  })
+}
+async function persistWindowState() {
+  if (!windowStateLoaded || !windowStateWritable || restoringWindows) return
+  if (windowStateTimer) { clearTimeout(windowStateTimer); windowStateTimer = undefined }
+  await windowStateStore.save({ version: 1, windows: savedWindows(), ...(recentBounds ? { recentBounds } : {}) })
+}
+function scheduleWindowState() {
+  if (!windowStateLoaded || !windowStateWritable || restoringWindows || quitting) return
+  if (windowStateTimer) clearTimeout(windowStateTimer)
+  windowStateTimer = setTimeout(() => {
+    windowStateTimer = undefined
+    void persistWindowState().catch(() => traceSpaceRuntime('window-state-save-failed'))
+  }, 200)
+}
+function viewChanged(windowId: number) {
+  const win = [...windows].find(value => value.id === windowId)
+  if (!win || win.isDestroyed()) return
+  const session = bindings.get(windowId)
+  if (session) setWindowTitle(win, session)
+  buildMenu()
+  scheduleWindowState()
+}
+function flushWindowView(win: BrowserWindow): Promise<void> {
+  if (win.isDestroyed() || !bindings.has(win.id) || startup.phase() !== 'ready') return Promise.resolve()
+  return viewFlushGate.request(win.id)
 }
 function showWindow(win: BrowserWindow) {
   if (win.isMinimized()) win.restore()
   win.show()
   win.focus()
+}
+function setNativeTabChrome(win: BrowserWindow, visible: boolean) {
+  if (process.platform !== 'darwin' || win.isDestroyed()) return
+  if (visible) nativeTabWindows.add(win.id)
+  else nativeTabWindows.delete(win.id)
+  win.webContents.send('window:native-tabs', visible)
+}
+function updateNativeTabChrome(ids: number[], visible: boolean) {
+  for (const target of windows) if (ids.includes(target.id)) setNativeTabChrome(target, visible)
 }
 function decodeKey(stored: string | null) {
   if (!stored) return null
@@ -209,16 +289,17 @@ async function ensureAI(settings: ReaderSettings) {
   await aiReady
   return aiStorageReady
 }
-async function getSession(id: string | null, inherited = defaults, homeWindow?: number): Promise<ReaderSession> {
-  const key = id ?? `__home__${homeWindow ?? ''}`
+async function getSession(id: string | null, inherited = defaults, homeWindow?: number | string, temporaryFile?: string): Promise<ReaderSession> {
+  const temporaryKey = temporaryFile ? createHash('sha256').update(spaceRootKey(temporaryFile)).digest('hex') : undefined
+  const key = id ?? (temporaryKey ? `__temporary__${temporaryKey}` : `__home__${homeWindow ?? ''}`)
   let pending = sessions.get(key)
   if (!pending) {
     const record = id ? recordFor(id) : null
     const assetScope = assets.register(path => session.allowed(path))
     const session = createReaderSession({
-      id, root: record?.root ?? null,
+      id, root: record?.root ?? (temporaryFile ? dirname(temporaryFile) : null), temporaryFile,
       assetScope,
-      settingsFile: id ? store.settingsPath(id) : join(userData, homeWindow ? `home-settings-${homeWindow}.json` : 'home-settings.json'),
+      settingsFile: id ? store.settingsPath(id) : temporaryKey ? join(userData, 'temporary-readers', `${temporaryKey}.json`) : join(userData, homeWindow ? `home-settings-${homeWindow}.json` : 'home-settings.json'),
       defaultPrefs: inherited,
       globalPreferences: { load: globalPreferences.load, update: async patch => {
         const next = await globalPreferences.update(patch)
@@ -233,6 +314,12 @@ async function getSession(id: string | null, inherited = defaults, homeWindow?: 
       spaces: summaries,
       onSummaryChange: broadcastSpaces,
       onPreferencesChange: buildMenu,
+      onViewChange: viewChanged,
+      onOpenWindow: (path, windowId) => queueOperation(async () => {
+        const owner = [...windows].find(win => win.id === windowId && !win.isDestroyed())
+        if (!owner || bindings.get(windowId) !== session) throw new Error('ERR_SPACE_NOT_READY')
+        await openArticleWindow(owner, path)
+      }),
       onSettingsError: () => {
         void dialog.showMessageBox({ type: 'warning',
           message: inherited.ui === 'zh' ? '空间设置暂时无法保存' : 'Space settings could not be saved',
@@ -260,18 +347,19 @@ async function switchSpace(win: BrowserWindow, id: string, newWindow = false) {
   recordFor(id)
   const previous = bindings.get(win.id)
   await previous?.flush()
-  const session = await getSession(id, previous?.state().prefs)
+  const session = await getSession(id, previous?.state(win.id).prefs)
   const existing = session.window()
   await store.activate(id)
-  if (existing && !existing.isDestroyed()) {
+  if (newWindow) {
+    const created = await createWindow(session)
+    showWindow(created)
+  } else if (previous === session) {
+    session.focus(win.id)
+    showWindow(win)
+  } else if (existing && !existing.isDestroyed()) {
     showWindow(existing)
     broadcastSpaces()
     return opened(win)
-  }
-  if (newWindow) {
-    const created = await createWindow(session)
-    notifyState(created)
-    showWindow(created)
   } else {
     attach(win, session)
   }
@@ -280,16 +368,37 @@ async function switchSpace(win: BrowserWindow, id: string, newWindow = false) {
 async function openFolder(win: BrowserWindow, root: string, file?: string) {
   const canonical = await fs.realpath(root)
   const containing = store.snapshot().spaces.find(space => spaceRootsOverlap(space.root, canonical) && spaceRootKey(space.root) !== spaceRootKey(canonical) && !relative(space.root, canonical).startsWith('..') && !isAbsolute(relative(space.root, canonical)))
+  const temporarySessions = [...readySessions.values()].filter(session => {
+    const path = session.state().temporaryFile
+    if (!path) return false
+    return fileWindowTarget(path, [{ id: 'candidate', name: '', root: containing?.root ?? canonical, createdAt: '', lastOpenedAt: '' }]).kind === 'space'
+  })
+  if (temporarySessions.some(session => session.busy())) throw new Error('LIBRARY_BUSY')
+  // Another temporary view may contain an unsaved paragraph editor. Never rebind it
+  // behind the renderer's back, or leave two services owning the same article.
+  if (temporarySessions.some(session => hasOtherReaderWindows(session.windows().map(target => target.id), win.id))) throw new Error('ERR_SPACE_WINDOW_OPEN')
   const record = containing ?? await store.add(canonical)
-  await switchSpace(win, record.id)
   const session = await getSession(record.id)
-  const targetWindow = session.window()!
+  // Promotion adopts every temporary view under this folder into the single shared service.
+  // No article, review file, or draft is moved or replaced.
+  for (const temporary of temporarySessions) {
+    await temporary.flush()
+    for (const target of temporary.windows()) {
+      const view = temporary.viewSnapshot(target.id)
+      attach(target, session, view)
+      notifyState(target)
+    }
+    await temporary.dispose()
+    for (const [key, current] of readySessions) if (current === temporary) {
+      const scope = assetScopes.get(key)
+      if (scope) assets.remove(scope)
+      assetScopes.delete(key); readySessions.delete(key); sessions.delete(key)
+    }
+  }
   if (file) {
     const source = await resolveSourcePath(await fs.realpath(file))
-    if (!await session.allowed(source)) throw new Error('ERR_NOT_IN_FOLDER')
-    await session.openDocument(source)
-    if (targetWindow !== win) notifyState(targetWindow)
-  }
+    await showArticleTarget(session, source, win)
+  } else await switchSpace(win, record.id)
   return opened(win)
 }
 async function pickRoot(win: BrowserWindow) {
@@ -300,8 +409,58 @@ async function pickRoot(win: BrowserWindow) {
 async function pickFile(win: BrowserWindow) {
   const picked = await dialog.showOpenDialog(win, { properties: ['openFile'], filters: [{ name: 'Markdown', extensions: ['md', 'markdown'] }] })
   if (picked.canceled || !picked.filePaths[0]) return opened(win)
-  const path = picked.filePaths[0]
-  return openFolder(win, dirname(path), path)
+  return openFile(win, picked.filePaths[0])
+}
+
+async function canonicalMarkdown(path: unknown) {
+  if (typeof path !== 'string' || !isAbsolute(path) || /[\x00-\x1f\x7f]/.test(path)) throw new Error('ERR_NOT_FOUND')
+  const canonical = await fs.realpath(path)
+  if (!/\.(md|markdown)$/i.test(canonical) || !(await fs.stat(canonical)).isFile()) throw new Error('ERR_ONLY_MD')
+  return resolveSourcePath(canonical)
+}
+async function openFile(win: BrowserWindow, path: string) {
+  const source = await canonicalMarkdown(path)
+  const target = fileWindowTarget(source, store.snapshot().spaces)
+  const session = target.kind === 'temporary'
+    ? await getSession(null, sessionFor(win).state(win.id).prefs, undefined, source)
+    : await getSession(target.spaceId)
+  await showArticleTarget(session, source, win)
+  return opened(win)
+}
+
+async function showArticleTarget(session: ReaderSession, source: string, origin?: BrowserWindow): Promise<BrowserWindow> {
+  source = await canonicalMarkdown(source)
+  if (!await session.allowed(source)) throw new Error('ERR_NOT_IN_FOLDER')
+  if (session.id) await store.activate(session.id)
+  const liveWindows = session.windows()
+  const route = articleWindowTarget(source, liveWindows.map(win => ({ id: win.id, openPath: session.state(win.id).openPath })), origin?.id)
+  if (route.action !== 'create') {
+    const target = liveWindows.find(win => win.id === route.windowId)!
+    // Only the requesting reader has passed its own unsaved-edit guard. A
+    // same-article reader needs focus only, preserving its editor and position.
+    if (route.action === 'replace') await session.openDocument(source, target.id)
+    if (!target.isDestroyed()) showWindow(target)
+    return target
+  }
+  const inherited = origin && !origin.isDestroyed() ? bindings.get(origin.id)?.state(origin.id).prefs : undefined
+  const created = await createWindow(session, { openPath: source, prefs: { ...inherited, sidebar: false } })
+  showWindow(created)
+  return created
+}
+async function openArticleWindow(win: BrowserWindow, requested: string) {
+  const session = sessionFor(win)
+  const state = session.state(win.id)
+  if (typeof requested !== 'string' || !state.library.some(entry => entry.path === requested) || !await session.allowed(requested)) throw new Error('ERR_NOT_IN_FOLDER')
+  const source = await canonicalMarkdown(requested)
+  if (!await session.allowed(source)) throw new Error('ERR_NOT_IN_FOLDER')
+  const created = await createWindow(session, { openPath: source, prefs: { ...state.prefs, sidebar: false }, scroll: state.scroll })
+  showWindow(created)
+}
+async function newReaderWindow(origin?: BrowserWindow) {
+  const session = await getSession(null, origin ? sessionFor(origin).state(origin.id).prefs : defaults, randomUUID())
+  const created = await createWindow(session, { openPath: null })
+  showWindow(created)
+  return created
 }
 
 function guarded(channel: string, handler: (win: BrowserWindow, event: Electron.IpcMainInvokeEvent, ...args: any[]) => unknown) {
@@ -321,7 +480,22 @@ function registerSessionChannel(channel: string) {
   guarded(channel, (win, event, ...args) => sessionFor(win).invoke(channel, event, args))
 }
 for (const channel of READER_CHANNELS) registerSessionChannel(channel)
-guarded('state:get', win => sessionFor(win).state())
+guarded('state:get', win => sessionFor(win).state(win.id))
+guarded('window:native-tabs', win => process.platform === 'darwin' && nativeTabWindows.has(win.id))
+guarded('window:flush-ready', (win, _event, id: string, success: boolean) => {
+  viewFlushGate.acknowledge(win.id, id, success)
+})
+guarded('window:new', win => queueOperation(async () => { await newReaderWindow(win) }))
+guarded('window:article', (win, _event, path: string) => queueOperation(() => openArticleWindow(win, path)))
+guarded('history:navigate', (win, _event, direction: 'back' | 'forward') => queueOperation(async () => {
+  if (direction !== 'back' && direction !== 'forward') throw new Error('ERR_UNKNOWN_COMMAND')
+  const changed = await sessionFor(win).navigate(win.id, direction)
+  return changed ? opened(win) : null
+}))
+guarded('temporary:add-space', win => queueOperation(async () => {
+  const file = sessionFor(win).state(win.id).temporaryFile
+  return file ? openFolder(win, dirname(file), file) : null
+}))
 guarded('spaces:list', async () => {
   await Promise.all(store.snapshot().spaces.map(async record => {
     try {
@@ -342,7 +516,7 @@ guarded('path:open', (win, _event, path: string) => queueOperation(async () => {
   if (!stat) throw new Error('ERR_NOT_FOUND')
   if (stat.isDirectory()) return openFolder(win, path)
   if (!/\.(md|markdown)$/i.test(path)) throw new Error('ERR_ONLY_MD')
-  return openFolder(win, dirname(path), path)
+  return openFile(win, path)
 }))
 guarded('root:example', win => queueOperation(async () => {
   const source = join(app.isPackaged ? process.resourcesPath : app.getAppPath(), 'examples')
@@ -352,7 +526,7 @@ guarded('root:example', win => queueOperation(async () => {
 guarded('spaces:rename', (_win, _event, id: string, name: string) => queueOperation(async () => {
   await store.rename(id, name)
   const session = readySessions.get(id)
-  if (session?.window()) setWindowTitle(session.window()!, session)
+  for (const target of session?.windows() ?? []) setWindowTitle(target, session!)
   broadcastSpaces()
   return summaries()
 }))
@@ -361,11 +535,11 @@ guarded('spaces:remove', (win, _event, id: string) => queueOperation(() => mutat
   if (taskActive(id)) throw new Error('ERR_CODEX_BUSY')
   const session = await getSession(id)
   if (session.busy()) throw new Error('LIBRARY_BUSY')
-  const owner = session.window()
-  if (owner && owner !== win) throw new Error('ERR_SPACE_WINDOW_OPEN')
+  if (hasOtherReaderWindows(session.windows().map(window => window.id), win.id)) throw new Error('ERR_SPACE_WINDOW_OPEN')
+  const owner = session.windows().find(window => window.id === win.id)
   await session.flush()
   // Retain every setting and review file. Only remove the shortcut from the registry.
-  const home = owner ? await getSession(null, session.state().prefs, owner.id) : null
+  const home = owner ? await getSession(null, session.state(owner.id).prefs, owner.id) : null
   await codexRunners.get(id)?.dispose()
   codexRunners.delete(id)
   await store.remove(id)
@@ -388,7 +562,7 @@ guarded('spaces:relocate', (win, _event, id: string) => queueOperation(() => mut
   if (taskActive(id)) throw new Error('ERR_CODEX_BUSY')
   const session = await getSession(id)
   if (session.busy()) throw new Error('LIBRARY_BUSY')
-  if (session.window() && session.window() !== win) throw new Error('ERR_SPACE_WINDOW_OPEN')
+  if (hasOtherReaderWindows(session.windows().map(window => window.id), win.id)) throw new Error('ERR_SPACE_WINDOW_OPEN')
   const picked = await dialog.showOpenDialog(win, { properties: ['openDirectory'], defaultPath: dirname(old.root) })
   if (picked.canceled || !picked.filePaths[0]) return opened(win)
   if (taskActive(id)) throw new Error('ERR_CODEX_BUSY')
@@ -403,7 +577,7 @@ guarded('spaces:relocate', (win, _event, id: string) => queueOperation(() => mut
     // A registry write failure must not leave this live reader pointing somewhere
     // different from its durable shortcut. No article files are moved here.
     try { await session.relocate(old.root) } finally {
-      if (session.window()) notifyState(session.window()!)
+      for (const target of session.windows()) notifyState(target)
       broadcastSpaces()
     }
     throw error
@@ -415,7 +589,7 @@ guarded('spaces:context', async (win, _event, id: string, path?: string) => {
   const record = recordFor(id)
   const session = await getSession(id)
   let relativePath: string | undefined
-  const chosen = path ?? session.state().openPath
+  const chosen = path ?? session.state(bindings.get(win.id) === session ? win.id : undefined).openPath
   if (chosen) {
     try {
       const actual = await fs.realpath(chosen)
@@ -425,7 +599,7 @@ guarded('spaces:context', async (win, _event, id: string, path?: string) => {
       relativePath = candidate
     } catch (error) { if (path !== undefined) throw error }
   }
-  return { text: spaceContextPrompt({ space: record, relativePath }, sessionFor(win).state().prefs.ui), url: spaceOpenUrl({ spaceId: id, relativePath }) }
+  return { text: spaceContextPrompt({ space: record, relativePath }, sessionFor(win).state(win.id).prefs.ui), url: spaceOpenUrl({ spaceId: id, relativePath }) }
 })
 
 guarded('codex:status', (win, _event, id: string, engine?: SpaceAgentEngine) => queueOperation(async () => (await codexFor(win, id, engine)).status()))
@@ -461,38 +635,86 @@ function registerImageProtocol() {
     return data ? new Response(data, { headers: { 'Content-Type': asset.type, 'Cache-Control': 'no-store' } }) : new Response('missing', { status: 404 })
   })
 }
-async function createWindow(session?: ReaderSession): Promise<BrowserWindow> {
-  const win = new BrowserWindow({ width: 1320, height: 860, minWidth: 900, minHeight: 600, title: 'MD Duck', icon: iconPath,
+async function createWindow(session?: ReaderSession, seed?: ReaderViewSeed, restored?: SavedReaderWindow): Promise<BrowserWindow> {
+  if (windows.size >= 32) throw new Error('ERR_WINDOW_LIMIT')
+  const current = currentWindow()?.getNormalBounds()
+  const display = restored?.bounds ?? current ?? recentBounds
+  const workArea = display ? screen.getDisplayMatching(display).workArea : screen.getPrimaryDisplay().workArea
+  const geometry = restored ? restoreWindowGeometry(restored.bounds, workArea) : nextWindowGeometry({ current, recent: recentBounds, workArea })
+  const win = new BrowserWindow({ ...geometry, title: 'MD Duck', icon: iconPath,
     ...windowChrome(process.platform), backgroundColor: nativeTheme.shouldUseDarkColors ? '#1b1a18' : '#fbfaf7', show: true,
     webPreferences: { preload: join(__dirname, '../preload/index.js'), contextIsolation: true, nodeIntegration: false, sandbox: true } })
   windows.add(win)
-  if (session) attach(win, session)
+  traceSpaceRuntime('window-created', { windowId: win.id, bounds: win.getBounds(), tabbingIdentifier: windowChrome(process.platform).tabbingIdentifier, runtimeTabbingIdentifier: win.tabbingIdentifier })
+  windowIds.set(win.id, restored?.id ?? randomUUID())
+  if (session) attach(win, session, seed)
   if (win.isVisible()) startupProbe.mark('window-visible')
   win.once('show', () => startupProbe.mark('window-visible'))
   win.on('focus', () => {
+    lastFocusedWindowId = win.id
+    recentBounds = win.getNormalBounds()
     buildMenu()
     const current = bindings.get(win.id)
     if (!current) return
     lastActiveSession = current
+    current.focus(win.id)
+    scheduleWindowState()
     if (current.id) void store.activate(current.id).then(broadcastSpaces).catch(() => undefined)
   })
+  const geometryChanged = () => { if (!win.isDestroyed()) { recentBounds = win.getNormalBounds(); scheduleWindowState() } }
+  win.on('move', geometryChanged)
+  win.on('resize', geometryChanged)
+  win.on('close', event => {
+    geometryChanged()
+    if (quitSaved || preparedToClose.has(win.id) || !bindings.has(win.id)) return
+    event.preventDefault()
+    if (closingWindows.has(win.id)) return
+    closingWindows.add(win.id)
+    void flushWindowView(win).then(async () => {
+      if (win.isDestroyed()) return
+      await sessionFor(win).flush()
+      preparedToClose.add(win.id)
+      win.close()
+    }).catch(async () => {
+      if (win.isDestroyed()) return
+      const zh = sessionFor(win).state(win.id).prefs.ui === 'zh'
+      await dialog.showMessageBox(win, { type: 'warning', message: zh ? '这个窗口的阅读状态或草稿还未保存' : 'This window’s reading state or drafts have not been saved',
+        detail: zh ? '窗口保持打开，请稍后重试关闭。' : 'The window remains open. Please try closing it again.' })
+    }).finally(() => closingWindows.delete(win.id))
+  })
   win.on('closed', () => {
+    updateNativeTabChrome(nativeTabGroups.close(win.id), false)
     const session = bindings.get(win.id)
-    session?.attach(null)
+    session?.detach(win.id)
     void session?.flush().catch(() => undefined)
     bindings.delete(win.id)
     windows.delete(win)
+    windowIds.delete(win.id)
+    nativeTabWindows.delete(win.id)
+    preparedToClose.delete(win.id)
+    viewFlushGate.closed(win.id)
     if (initialWindow === win) initialWindow = null
     broadcastSpaces()
+    scheduleWindowState()
   })
+  win.on('new-window-for-tab', () => {
+    void queueOperation(async () => {
+      const next = await newReaderWindow(win)
+      if (!win.isDestroyed()) {
+        win.addTabbedWindow(next)
+        updateNativeTabChrome(nativeTabGroups.merge(win.id, [next.id]), true)
+      }
+    }).catch(() => undefined)
+  })
+  win.webContents.on('page-title-updated', event => { event.preventDefault() })
   win.webContents.setWindowOpenHandler(({ url }) => { if (/^https?:\/\//i.test(url)) void shell.openExternal(url); return { action: 'deny' } })
   win.webContents.on('will-prevent-unload', event => {
-    const zh = bindings.get(win.id)?.state().prefs.ui === 'zh'
-    const response = dialog.showMessageBoxSync(win, { type: 'warning', message: zh ? '批注草稿还没有保存到磁盘' : 'Note drafts have not been saved to disk',
-      detail: zh ? '返回后可以重试保存。直接关闭会丢弃只保存在内存中的草稿。' : 'Return and retry saving. Closing now discards drafts stored only in memory.',
+    const zh = bindings.get(win.id)?.state(win.id).prefs.ui === 'zh'
+    const response = dialog.showMessageBoxSync(win, { type: 'warning', message: zh ? '这个窗口还有未保存的修改' : 'This window has unsaved edits',
+      detail: zh ? '返回后可以保存批注或结束段落微调。直接关闭会丢弃只保存在内存中的修改。' : 'Return to save notes or finish the paragraph edit. Closing now discards changes stored only in memory.',
       buttons: zh ? ['返回保存', '放弃草稿并关闭'] : ['Return to save', 'Discard drafts and close'], defaultId: 0, cancelId: 0 })
     if (response === 1) event.preventDefault()
-    else { quitSaved = false; quitting = false }
+    else { preparedToClose.delete(win.id); quitSaved = false; quitting = false; scheduleWindowState() }
   })
   win.webContents.on('will-navigate', (event, url) => {
     const dev = process.env.ELECTRON_RENDERER_URL
@@ -503,6 +725,8 @@ async function createWindow(session?: ReaderSession): Promise<BrowserWindow> {
     if (process.env.ELECTRON_RENDERER_URL) await win.loadURL(process.env.ELECTRON_RENDERER_URL)
     else await win.loadFile(join(__dirname, '../renderer/index.html'))
     startupProbe.mark('renderer-loaded')
+    const currentSession = bindings.get(win.id)
+    if (currentSession) setWindowTitle(win, currentSession)
   } catch {
     if (!win.isDestroyed()) {
       await dialog.showMessageBox(win, { type: 'error', message: 'MD Duck could not load the reader. Please restart the app.' })
@@ -512,25 +736,67 @@ async function createWindow(session?: ReaderSession): Promise<BrowserWindow> {
   return win
 }
 function buildMenu() {
-  const lang = currentWindow() ? bindings.get(currentWindow()!.id)?.state().prefs.ui ?? defaults.ui : defaults.ui
-  const withWindow = (action: (win: BrowserWindow) => Promise<unknown>) => { void startup.ready().then(() => queueOperation(async () => {
-    const win = currentWindow()
-    if (!win) return
-    await action(win)
-    notifyState(win)
-  })).catch(() => undefined) }
-  Menu.setApplicationMenu(Menu.buildFromTemplate([
+  const current = currentWindow(), state = current ? bindings.get(current.id)?.state(current.id) : undefined
+  const lang = state?.prefs.ui ?? defaults.ui
+  const signature = JSON.stringify([current?.id, lang, !!state?.history?.canGoBack, !!state?.history?.canGoForward])
+  if (signature === menuSignature) return
+  menuSignature = signature
+  const menu = Menu.buildFromTemplate([
     ...(process.platform === 'darwin' ? [{ role: 'appMenu' as const }] : []),
     { label: t(lang, 'menuFile'), submenu: [
-      { label: t(lang, 'menuOpenFolder'), accelerator: 'CmdOrCtrl+O', click: () => withWindow(pickRoot) },
-      { label: t(lang, 'menuOpenFile'), accelerator: 'CmdOrCtrl+Shift+O', click: () => withWindow(pickFile) },
+      { label: lang === 'zh' ? '新建窗口' : 'New Window', accelerator: 'CmdOrCtrl+N', click: () => {
+        void startup.ready().then(() => queueOperation(() => newReaderWindow(currentWindow() ?? undefined))).catch(() => undefined)
+      } },
+      { label: t(lang, 'menuOpenFolder'), accelerator: 'CmdOrCtrl+O', click: () => currentWindow()?.webContents.send('window:open-request', 'folder') },
+      { label: t(lang, 'menuOpenFile'), accelerator: 'CmdOrCtrl+Shift+O', click: () => currentWindow()?.webContents.send('window:open-request', 'file') },
       { type: 'separator' }, { role: 'close' }, ...(process.platform !== 'darwin' ? [{ role: 'quit' as const }] : [])
     ] }, { role: 'editMenu' },
     { label: t(lang, 'menuView'), submenu: [
+      { label: lang === 'zh' ? '后退' : 'Back', accelerator: 'CmdOrCtrl+[', enabled: !!state?.history?.canGoBack, click: () => currentWindow()?.webContents.send('history:request', 'back') },
+      { label: lang === 'zh' ? '前进' : 'Forward', accelerator: 'CmdOrCtrl+]', enabled: !!state?.history?.canGoForward, click: () => currentWindow()?.webContents.send('history:request', 'forward') },
+      { type: 'separator' },
       { label: lang === 'zh' ? '所有空间' : 'All spaces', accelerator: 'CmdOrCtrl+Shift+S', click: () => currentWindow()?.webContents.send('spaces:overview') },
       ...(!app.isPackaged ? [{ role: 'reload' as const }, { role: 'toggleDevTools' as const }, { type: 'separator' as const }] : []), { role: 'togglefullscreen' }
     ] }, { role: 'windowMenu' }
-  ]))
+  ])
+  if (process.platform === 'darwin') {
+    // Electron's default windowMenu does not expose native tab actions on every macOS version.
+    // Keep that full system menu and add native roles, never a renderer tab bar.
+    const windowMenu = menu.items.find(item => item.role?.toLowerCase() === 'windowmenu')?.submenu ?? menu.items.at(-1)?.submenu
+    const roles = new Set(windowMenu?.items.map(item => item.role?.toLowerCase()))
+    const actions: Electron.MenuItemConstructorOptions[] = [
+      { role: 'selectPreviousTab', label: lang === 'zh' ? '选择上一个系统标签页' : 'Select Previous Native Tab' },
+      { role: 'selectNextTab', label: lang === 'zh' ? '选择下一个系统标签页' : 'Select Next Native Tab' },
+      { role: 'showAllTabs', label: lang === 'zh' ? '显示所有系统标签页' : 'Show All Native Tabs' },
+      // hiddenInset disables AppKit's automatic tabbing. Explicit native grouping
+      // still works and retains the existing WebContents, drafts and 52px toolbar.
+      { id: 'md-duck-merge-windows', label: lang === 'zh' ? '合并所有窗口' : 'Merge All Windows', click: () => {
+        const origin = currentWindow()
+        if (!origin) return
+        const result = mergeNativeReaderWindows(origin, [...windows])
+        if (result.mergedIds.length) {
+          updateNativeTabChrome(nativeTabGroups.merge(origin.id, result.mergedIds), true)
+        }
+        traceSpaceRuntime('native-windows-merged', result)
+        if (result.blocked || result.failedIds.length || result.skipped.some(item => item.reason === 'full-screen')) void dialog.showMessageBox(origin, {
+          type: 'info', message: lang === 'zh' ? '部分窗口暂时无法合并' : 'Some windows could not be merged',
+          detail: lang === 'zh' ? '请先退出全屏后重试。未合并的窗口仍保持原来的文章和阅读位置。' : 'Exit full screen and try again. Unmerged windows retain their articles and reading positions.'
+        })
+      } },
+      { id: 'md-duck-unmerge-window', label: lang === 'zh' ? '将系统标签页移到新窗口' : 'Move Native Tab to New Window', click: () => {
+        const origin = currentWindow()
+        if (!origin || !nativeTabWindows.has(origin.id)) return
+        origin.moveTabToNewWindow()
+        updateNativeTabChrome(nativeTabGroups.detach(origin.id), false)
+      } }
+    ]
+    const missing = actions.filter(action => !action.role || !roles.has(action.role.toLowerCase()))
+    if (missing.length && windowMenu) {
+      windowMenu.append(new MenuItem({ type: 'separator' }))
+      for (const action of missing) windowMenu.append(new MenuItem(action))
+    }
+  }
+  Menu.setApplicationMenu(menu)
 }
 async function initialize() {
   defaults.ui = defaultUiLanguage(app.getPreferredSystemLanguages())
@@ -542,15 +808,44 @@ async function initialize() {
     defaults = legacy.prefs
     await ensureAI(legacy)
   }
+  const restored: Array<{ saved: SavedReaderWindow; session: ReaderSession }> = []
+  for (const saved of restoreWindows) {
+    try {
+      let session: ReaderSession
+      if (saved.kind === 'space') session = await getSession(saved.spaceId!)
+      else if (saved.kind === 'temporary') {
+        const source = await canonicalMarkdown(saved.temporaryFile)
+        const target = fileWindowTarget(source, registry.spaces)
+        // A folder might have been registered after this layout was saved.
+        session = target.kind === 'space' ? await getSession(target.spaceId) : await getSession(null, defaults, undefined, source)
+      } else session = await getSession(null, defaults, saved.id)
+      restored.push({ saved, session })
+    } catch { traceSpaceRuntime('window-restore-skipped', { kind: saved.kind, spaceId: saved.spaceId }) }
+  }
   let session: ReaderSession
-  try { session = await getSession(registry.activeSpaceId) } catch (error) {
+  try { session = restored[0]?.session ?? await getSession(registry.activeSpaceId) } catch (error) {
     if (!registry.activeSpaceId) throw error
     // A damaged space must not block the other local folders. Its original
     // configuration stays untouched and its card remains available to retry.
     session = await getSession(null)
   }
   defaults = session.state().prefs
-  if (initialWindow && !initialWindow.isDestroyed()) attach(initialWindow, session)
+  if (initialWindow && !initialWindow.isDestroyed()) {
+    const saved = restored[0]?.saved
+    if (saved) {
+      windowIds.set(initialWindow.id, saved.id)
+      initialWindow.setBounds(restoreWindowGeometry(saved.bounds, screen.getDisplayMatching(saved.bounds).workArea))
+    }
+    attach(initialWindow, session, saved)
+  }
+  for (const item of restored.slice(1)) await createWindow(item.session, item.saved, item.saved)
+  restoringWindows = false
+  if (initialWindow && !initialWindow.isDestroyed()) {
+    showWindow(initialWindow)
+    session.focus(initialWindow.id)
+    lastFocusedWindowId = initialWindow.id
+  }
+  scheduleWindowState()
   if (process.platform === 'darwin') app.dock?.setIcon(nativeImage.createFromPath(iconPath).resize({ width: 256, height: 256 }))
   if (app.isPackaged && !testProfile) app.setAsDefaultProtocolClient('mdduck')
   buildMenu()
@@ -560,10 +855,23 @@ async function initialize() {
       message: defaults.ui === 'zh' ? 'AI 设置暂时无法读取或安全保存' : 'AI settings could not be loaded or saved securely',
       detail: defaults.ui === 'zh' ? '原有配置已保留，文章阅读不受影响。请检查系统凭据存储和应用数据目录权限。' : 'Your existing configuration is preserved and reading remains available. Check system credential storage and access to the application data folder.' })
   }
+  if (!windowStateWritable && initialWindow && !initialWindow.isDestroyed()) {
+    void dialog.showMessageBox(initialWindow, { type: 'warning',
+      message: defaults.ui === 'zh' ? '上次的窗口布局暂时无法读取' : 'The saved window layout could not be read',
+      detail: defaults.ui === 'zh' ? '文章、批注与空间设置仍可正常使用。原窗口记录已保留，未覆盖。' : 'Your articles, notes and space settings are still available. The original window record has been preserved without overwriting it.' })
+  }
   // Background libraries remain monitored; change badges never invent an AI task status.
   for (const record of registry.spaces) if (record.id !== session.id && !failedSessions.has(record.id)) void getSession(record.id).catch(() => broadcastSpaces())
 }
-const startup = createStartup({ registerProtocols: registerImageProtocol, openWindow: async () => { initialWindow = await createWindow() }, initialize })
+const startup = createStartup({ registerProtocols: registerImageProtocol, openWindow: async () => {
+  try {
+    const saved = await windowStateStore.load()
+    restoreWindows = saved.windows
+    recentBounds = saved.recentBounds
+  } catch { windowStateWritable = false }
+  windowStateLoaded = true
+  initialWindow = await createWindow(undefined, undefined, restoreWindows[0])
+}, initialize })
 traceSpaceRuntime('single-instance-lock-start')
 const launchData = createSpaceLaunchData(process.argv)
 const firstInstance = app.requestSingleInstanceLock(launchData)
@@ -596,14 +904,14 @@ async function processTargets(activate = false) {
         const record = recordFor(target.spaceId)
         const path = target.relativePath ? await resolveSpaceArticle(record.root, target.relativePath) : undefined
         const session = await getSession(record.id)
-        let win = session.window()
-        if (!win || win.isDestroyed()) {
-          // External AI targets open their own space instead of hijacking an unrelated reader.
-          win = await createWindow(session)
+        if (path) await showArticleTarget(session, path)
+        else {
+          // A space-only target does not replace the article already being read.
+          const existing = session.window()
+          const win = existing && !existing.isDestroyed() ? existing : await createWindow(session)
+          await store.activate(record.id)
+          showWindow(win)
         }
-        await store.activate(record.id)
-        if (path) await session.openDocument(path)
-        notifyState(win); showWindow(win)
       } catch {
         await dialog.showMessageBox({ type: 'error', message: defaults.ui === 'zh' ? '找不到指定空间或文章' : 'The requested space or article could not be found', detail: defaults.ui === 'zh' ? '请检查文件夹位置，并从对应空间重新复制说明。没有改动任何文章。' : 'Check the folder location and copy instructions from the correct space. No article was modified.' })
       }
@@ -631,6 +939,8 @@ app.on('before-quit', event => {
   if (quitting) return
   quitting = true
   void queueOperation(async () => {
+    // Renderer scroll capture and local drafts must settle before taking recovery snapshots.
+    await Promise.all([...windows].map(flushWindowView))
     const stopped = await Promise.allSettled([...codexRunners].map(async ([id, runner]) => {
       await runner.dispose()
       if (codexRunners.get(id) === runner) codexRunners.delete(id)
@@ -641,6 +951,8 @@ app.on('before-quit', event => {
     if (lastActiveSession && !lastActiveSession.id) await homeDefaultsWriter.write(lastActiveSession.settings())
     await store.flush()
     await globalPreferences.flush()
+    await persistWindowState()
+    await windowStateStore.flush()
   }).then(() => { quitSaved = true; app.quit() }).catch(async error => {
     quitting = false
     const zh = defaults.ui === 'zh'

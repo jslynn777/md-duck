@@ -15,6 +15,7 @@ export type NoteDraftItem = {
   isCurrent: boolean
   isEdit: boolean
   unavailable: boolean
+  copyId?: string
 }
 
 export const NotesPanel = memoWithStableCallbacks(function NotesPanel({
@@ -89,6 +90,7 @@ export const NotesPanel = memoWithStableCallbacks(function NotesPanel({
                     <span className="note-language">{draft.isCurrent ? languages[draft.lang].label : draft.lang === 'source' ? tr('sourceRole') : tr('translationRole')}</span>
                   </div>
                   {draft.isEdit && <span className="draft-kind"><Pencil size={11} aria-hidden="true" />{tr('editingDraft')}</span>}
+                  {draft.copyId && <span className="draft-kind">{ui === 'zh' ? '保留副本' : 'Preserved copy'}</span>}
                   <blockquote className="draft-quote" lang={draft.isCurrent ? languages[draft.lang].tag : undefined}>{draft.quote}</blockquote>
                   <p className="draft-comment">{draft.comment}</p>
                   {draft.unavailable && <p className="draft-unavailable">{tr('originalUnavailable')}</p>}

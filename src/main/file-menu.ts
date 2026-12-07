@@ -76,9 +76,10 @@ export function createFileActionService(getContext: () => FileMenuContext, actio
       return session
     },
 
-    async execute(session: FileMenuSession, choice: FileMenuResult, canceled: () => boolean = () => false): Promise<FileMenuResult | null> {
+    async execute(session: FileMenuSession, choice: FileMenuResult, canceled: () => boolean = () => false, openWindow?: (path: string) => Promise<void>): Promise<FileMenuResult | null> {
       if (canceled()) return null
-      if (!['reveal', 'open-default', 'copy-path'].includes(choice.action) || !['source', 'translation'].includes(choice.target)) {
+      if (!['reveal', 'open-default', 'copy-path', 'open-new-window'].includes(choice.action) || !['source', 'translation'].includes(choice.target) ||
+        choice.action === 'open-new-window' && (choice.target !== 'source' || !openWindow)) {
         throw new Error('ERR_NOT_IN_FOLDER')
       }
       matching(session)
@@ -91,7 +92,8 @@ export function createFileActionService(getContext: () => FileMenuContext, actio
       if (canonical !== expectedReal || rootReal !== session.rootReal) throw new Error('ERR_NOT_IN_FOLDER')
       if (canceled()) return null
       // Native file operations use the checked canonical path. Copying retains the user's root alias.
-      if (choice.action === 'copy-path') actions.copy(path)
+      if (choice.action === 'open-new-window') await openWindow!(canonical)
+      else if (choice.action === 'copy-path') actions.copy(path)
       else if (choice.action === 'reveal') actions.reveal(canonical)
       else {
         let error: string

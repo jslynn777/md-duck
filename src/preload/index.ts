@@ -1,5 +1,6 @@
 import { contextBridge, ipcRenderer, webUtils } from 'electron'
-import type { AppState, DocUpdate, FileMenuResult, LearnedWord, LibraryEntry, ModelCatalog, Note, NotesResult, OpenedDocument, Preferences, ReviewCandidate, SpeechEvent } from '../shared/types'
+import { observeNativeTabs } from './native-tabs'
+import type { AppState, DocUpdate, FileMenuResult, LearnedWord, LibraryEntry, ModelCatalog, Note, NotesResult, OpenedDocument, Preferences, ReviewCandidate, ReviewUpdate, SpeechEvent } from '../shared/types'
 import type { WordHelpContext } from '../shared/word-cache'
 import type { DictionaryResult, WordExplanation } from '../shared/word-help'
 import type { AIConfigInput, AISettings } from '../shared/ai'
@@ -19,6 +20,15 @@ export type DuckApi = {
   platform: NodeJS.Platform
   restartStartup: () => Promise<void>
   getState: () => Promise<AppState>
+  newWindow: () => Promise<void>
+  openDocInNewWindow: (path: string) => Promise<void>
+  navigateHistory: (direction: 'back' | 'forward') => Promise<Opened | null>
+  onHistoryNavigate: (callback: (direction: 'back' | 'forward') => void) => () => void
+  addTemporaryFolder: () => Promise<Opened | null>
+  onReview: (callback: (update: ReviewUpdate) => void) => () => void
+  onOpenRequested: (callback: (kind: 'file' | 'folder') => void) => () => void
+  onWindowFlush: (callback: (requestId: string) => void) => () => void
+  completeWindowFlush: (requestId: string, success: boolean) => Promise<void>
   listSpaces: () => Promise<SpaceSummary[]>
   switchSpace: (id: string) => Promise<Opened>
   openSpaceWindow: (id: string) => Promise<void>
@@ -69,7 +79,7 @@ export type DuckApi = {
   saveScroll: (path: string, blockKey: string) => Promise<void>
   saveNote: (path: string, note: Note, documentId?: string) => Promise<NotesResult>
   getNotes: (path: string) => Promise<NotesResult & { words: LearnedWord[] }>
-  editNote: (path: string, id: string, comment: string, documentId?: string) => Promise<NotesResult>
+  editNote: (path: string, id: string, comment: string, documentId?: string, expectedComment?: string) => Promise<NotesResult>
   setNoteStatus: (path: string, id: string, status: Note['status'], documentId?: string) => Promise<NotesResult>
   deleteNote: (path: string, id: string, documentId?: string) => Promise<NotesResult>
   restoreNotes: (path: string, documentId?: string) => Promise<NotesResult>
@@ -101,6 +111,15 @@ const api: DuckApi = {
   platform: process.platform,
   restartStartup: () => ipcRenderer.invoke('startup:restart'),
   getState: () => ipcRenderer.invoke('state:get'),
+  newWindow: () => ipcRenderer.invoke('window:new'),
+  openDocInNewWindow: (path) => ipcRenderer.invoke('window:article', path),
+  navigateHistory: (direction) => ipcRenderer.invoke('history:navigate', direction),
+  onHistoryNavigate: (callback) => subscribe('history:request', callback),
+  addTemporaryFolder: () => ipcRenderer.invoke('temporary:add-space'),
+  onReview: (callback) => subscribe('review:changed', callback),
+  onOpenRequested: (callback) => subscribe('window:open-request', callback),
+  onWindowFlush: (callback) => subscribe('window:flush-request', callback),
+  completeWindowFlush: (id, success) => ipcRenderer.invoke('window:flush-ready', id, success),
   listSpaces: () => ipcRenderer.invoke('spaces:list'),
   switchSpace: (id) => ipcRenderer.invoke('spaces:switch', id),
   openSpaceWindow: (id) => ipcRenderer.invoke('spaces:window', id),
@@ -151,7 +170,7 @@ const api: DuckApi = {
   saveScroll: (path, blockKey) => ipcRenderer.invoke('scroll:save', path, blockKey),
   saveNote: (path, note, documentId) => ipcRenderer.invoke('notes:save', path, note, documentId),
   getNotes: (path) => ipcRenderer.invoke('notes:get', path),
-  editNote: (path, id, comment, documentId) => ipcRenderer.invoke('notes:edit', path, id, comment, documentId),
+  editNote: (path, id, comment, documentId, expectedComment) => ipcRenderer.invoke('notes:edit', path, id, comment, documentId, expectedComment),
   setNoteStatus: (path, id, status, documentId) => ipcRenderer.invoke('notes:status', path, id, status, documentId),
   deleteNote: (path, id, documentId) => ipcRenderer.invoke('notes:delete', path, id, documentId),
   restoreNotes: (path, documentId) => ipcRenderer.invoke('notes:restore', path, documentId),
@@ -180,6 +199,19 @@ const api: DuckApi = {
 }
 
 contextBridge.exposeInMainWorld('api', api)
+
+// Keep this native-window detail in the isolated preload world, not the renderer API.
+if (process.platform === 'darwin') {
+  let stop = () => {}
+  const ready = () => { stop = observeNativeTabs(process.platform, {
+    read: () => ipcRenderer.invoke('window:native-tabs'),
+    subscribe: listener => subscribe('window:native-tabs', listener),
+    apply: visible => document.documentElement.toggleAttribute('data-native-tabs', visible)
+  }) }
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', ready, {once:true})
+  else ready()
+  window.addEventListener('unload', () => { document.removeEventListener('DOMContentLoaded', ready); stop() }, {once:true})
+}
 
 function subscribe<T>(channel: string, callback: (payload: T) => void) {
   const listener = (_event: Electron.IpcRendererEvent, payload: T) => callback(payload)

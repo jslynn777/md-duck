@@ -78,7 +78,7 @@ export type LibraryEntry = {
 }
 
 export type FileMenuResult = {
-  action: 'copy-path' | 'reveal' | 'open-default'
+  action: 'copy-path' | 'reveal' | 'open-default' | 'open-new-window'
   target: 'source' | 'translation'
 }
 
@@ -114,6 +114,8 @@ export type ModelCatalog = {
 }
 
 export type AppState = {
+  temporaryFile?: string
+  history?: { canGoBack: boolean; canGoForward: boolean }
   activeSpaceId?: string | null
   spaces?: import('./spaces').SpaceSummary[]
   spaceRootAliases?: string[]
@@ -171,6 +173,7 @@ export type ReviewCandidate = {
 
 export type ReviewIssue = 'missing' | 'corrupt' | 'unsafe' | 'unreadable' | 'legacy-corrupt' | 'backup-unavailable'
 export type NotesResult = { notes: Note[]; notesMissing: boolean; reviewIssue?: ReviewIssue; legacyUnassigned?: number; words?: LearnedWord[] }
+export type ReviewUpdate = NotesResult & { sourcePath: string; words: LearnedWord[] }
 
 export type LearnedWord = {
   id: string

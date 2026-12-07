@@ -14,6 +14,7 @@ function SidebarView({
   visible,
   doc,
   onOpen,
+  onOpenNewWindow,
   onPrefs,
   onJump,
   onPickRoot,
@@ -29,6 +30,7 @@ function SidebarView({
   visible: boolean
   doc: Doc | null
   onOpen: (path: string) => void
+  onOpenNewWindow: (path: string) => void
   onPrefs: (patch: Partial<Preferences>) => void
   onJump: (key: string) => void
   onPickRoot: () => void
@@ -60,7 +62,7 @@ function SidebarView({
           <LibraryPanel key={`${state.activeSpaceId ?? ''}:${state.root ?? ''}`} spaceId={state.activeSpaceId} root={state.root} entries={state.library} folders={state.folders ?? []}
             issue={state.libraryIssue} ui={state.prefs.ui} currentPath={doc?.sourcePath ?? null}
             sort={state.prefs.librarySort} onSortChange={(librarySort) => onPrefs({ librarySort })}
-            onOpen={onOpen} onFileMenu={onFileMenu} onChange={onLibraryChange} onError={onError} />
+            onOpen={onOpen} onOpenNewWindow={onOpenNewWindow} onFileMenu={onFileMenu} onChange={onLibraryChange} onError={onError} />
         ) : doc ? (
           <ArticleOutline doc={doc} mode={state.prefs.mode} onJump={onJump} />
         ) : (

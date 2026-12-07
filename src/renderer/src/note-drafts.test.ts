@@ -6,6 +6,7 @@ import {
   noteDraftKey,
   readNoteDrafts,
   mergeNoteDraftChanges,
+  mergeActiveNoteDrafts,
   writeNoteDraftChanges,
   relocateNoteDraftKey,
   relocateNoteDrafts,
@@ -273,6 +274,81 @@ describe('independent draft records across space windows', () => {
     writeNoteDraftChanges(saved, { a: first }, { a: newer })
     expect(writeNoteDraftChanges(saved, { a: first }, { a: stale })).toBe(false)
     expect(readNoteDrafts(saved)).toEqual({ a: newer })
+  })
+  it('forks an active persisted draft when a peer edits the same paragraph, without overwriting either input', () => {
+    const saved = storage(), key = noteDraftKey('/docs/a.md','source',{id:'one',key:'id:one'})
+    const local = {quote:'The passage',comment:'My unfinished input'}, remote = {...local,comment:'Their different input'}
+    const previous = {[key]:local}
+    expect(writeNoteDraftChanges(saved,{},previous)).toBe(true)
+    expect(writeNoteDraftChanges(saved,previous,{[key]:remote})).toBe(true)
+    const incoming = readNoteDrafts(saved)
+    const merged = mergeActiveNoteDrafts(previous,previous,incoming,{[key]:local},()=> 'window-a-copy')
+    const copy = merged.forks.get(key)!
+    expect(merged.drafts[key]).toEqual(remote)
+    expect(merged.drafts[copy]).toEqual(local)
+    expect(decodeNoteDraftKey(copy)).toMatchObject({sourcePath:'/docs/a.md',kind:'id',target:'one',copyId:'window-a-copy'})
+    expect(writeNoteDraftChanges(saved,incoming,merged.drafts)).toBe(true)
+    const after = readNoteDrafts(saved)
+    expect(listNoteDrafts(after)).toHaveLength(2)
+    // Saving or discarding the local fork cannot remove the other window's version.
+    const cleared = {...after};delete cleared[copy]
+    expect(writeNoteDraftChanges(saved,after,cleared)).toBe(true)
+    expect(readNoteDrafts(saved)).toEqual({[key]:remote})
+  })
+  it('preserves the active input after a peer saves or deletes its original draft', () => {
+    const key = editNoteDraftKey('/docs/a.md','source','note-a'), value = {quote:'One',comment:'Still typing',expectedComment:'Saved baseline'}
+    const before = {[key]:value}
+    const result = mergeActiveNoteDrafts(before,before,{},before,()=> 'recovered')
+    expect(result.drafts[key]).toBeUndefined()
+    expect(result.drafts[result.forks.get(key)!]).toEqual(value)
+    const saved = storage();expect(writeNoteDraftChanges(saved,{},result.drafts)).toBe(true)
+    expect(readNoteDrafts(saved)).toEqual(result.drafts)
+  })
+  it('keeps empty active editors empty when another window starts a draft', () => {
+    const key = noteDraftKey('/docs/a.md','zh',{id:null,key:'paragraph-1'}), empty = {quote:'原文',comment:''}
+    const remote = {[key]:{...empty,comment:'Other window'}}
+    const result = mergeActiveNoteDrafts({}, {}, remote, {[key]:empty},()=> 'empty-editor')
+    expect(result.drafts[result.forks.get(key)!].comment).toBe('')
+    expect(result.drafts[key].comment).toBe('Other window')
+    expect(listNoteDrafts(result.drafts)).toHaveLength(1)
+  })
+  it('does not fork on unrelated storage activity or echoes of the same saved version', () => {
+    const key = noteDraftKey('/docs/a.md','source',{id:null,key:'p'}), value = {quote:'One',comment:'Mine'}
+    const previous = {[key]:value}, local = {[key]:{...value,comment:'Pending local edit'}}
+    const unrelated = {...previous,another:{quote:'Other',comment:'Keep'}}
+    const result = mergeActiveNoteDrafts(previous,local,unrelated,local)
+    expect(result.forks.size).toBe(0);expect(result.drafts[key]).toEqual(local[key])
+    expect(mergeActiveNoteDrafts({},previous,previous,previous).forks.size).toBe(0)
+  })
+  it('moves independent copies with the document and preserves optimistic note-edit baselines', () => {
+    const key = editNoteDraftKey('/old/article.md','source','note-a'), value = {quote:'Original',comment:'My draft',expectedComment:'Old saved comment'}
+    const result = mergeActiveNoteDrafts({[key]:value},{[key]:value},{[key]:{...value,comment:'Peer'}},{[key]:value},()=> 'copy-stays-independent')
+    const moved = relocateNoteDrafts(result.drafts,[{from:'/old/article.md',to:'/new/article.md'}])
+    const entries = listNoteDrafts(moved)
+    expect(entries).toHaveLength(2)
+    expect(entries.every(entry=>entry.sourcePath==='/new/article.md')).toBe(true)
+    expect(entries.find(entry=>entry.copyId==='copy-stays-independent')).toMatchObject({comment:'My draft',expectedComment:'Old saved comment',target:'note-a'})
+  })
+  it('keeps a fork in memory if disk is unavailable and retries only its unique record', () => {
+    const saved = storage(), key = noteDraftKey('/docs/a.md','source',{id:'one',key:'one'})
+    const local={quote:'One',comment:'Local'}, remote={...local,comment:'Peer'},incoming={[key]:remote}
+    writeNoteDraftChanges(saved,{},incoming)
+    const result=mergeActiveNoteDrafts({[key]:local},{[key]:local},incoming,{[key]:local},()=> 'retry-copy')
+    expect(writeNoteDraftChanges({...saved,setItem:()=>{throw Error('quota')}},incoming,result.drafts)).toBe(false)
+    expect(result.drafts[result.forks.get(key)!]).toEqual(local)
+    expect(readNoteDrafts(saved)).toEqual(incoming)
+    expect(writeNoteDraftChanges(saved,incoming,result.drafts)).toBe(true)
+    expect(readNoteDrafts(saved)).toEqual(result.drafts)
+  })
+  it('never replays a failed local discard over a newer peer draft after the editor closes',()=>{
+    const key=noteDraftKey('/docs/a.md','source',{id:'a',key:'a'}),value={quote:'One',comment:'Original'},peer={...value,comment:'Peer version'}
+    const result=mergeActiveNoteDrafts({[key]:value},{},{[key]:peer},{})
+    expect(result.drafts).toEqual({[key]:peer});expect(result.forks.size).toBe(0)
+  })
+  it('forks failed local input even if its editor has already closed',()=>{
+    const key=noteDraftKey('/docs/a.md','source',{id:'a',key:'a'}),value={quote:'One',comment:'Original'},local={...value,comment:'My unsaved version'},peer={...value,comment:'Peer version'}
+    const result=mergeActiveNoteDrafts({[key]:value},{[key]:local},{[key]:peer},{},()=> 'closed-editor-copy')
+    expect(result.drafts[key]).toEqual(peer);expect(result.drafts[result.forks.get(key)!]).toEqual(local)
   })
 })
 

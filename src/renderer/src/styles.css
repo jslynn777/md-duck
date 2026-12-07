@@ -20,6 +20,17 @@ body {
   overflow: hidden;
 }
 
+/* AppKit owns this strip; the reader's own toolbar stays 52px tall. */
+html[data-native-tabs] body { padding-top: 64px; }
+html[data-native-tabs] :is(.modal-veil, .note-editor-backdrop, .drop-veil, .lightbox) { top: 64px; }
+html[data-native-tabs] :is(.modal, .note-editor) { max-height: min(86vh, calc(100dvh - 112px)); }
+html[data-native-tabs] .lightbox img { max-height: min(92vh, calc(100dvh - 112px)); }
+html[data-native-tabs] :is(.pairing-dialog, .usage-guide, .article-status-dialog, .library-dialog, .space-dialog) { inset-block-start: 64px; }
+html[data-native-tabs] .pairing-dialog { max-height: min(720px, calc(100dvh - 112px)); }
+html[data-native-tabs] :is(.usage-guide, .article-status-dialog) { max-height: min(800px, calc(100dvh - 112px)); }
+html[data-native-tabs] :is(.library-dialog, .space-dialog) { max-height: calc(100dvh - 112px); }
+html[data-native-tabs] .library-dialog form { max-height: calc(100dvh - 114px); }
+
 button {
   font: inherit;
   color: inherit;
@@ -1650,6 +1661,10 @@ html:not([data-platform="darwin"]) .topbar .pad {
   line-height: 1.5;
   overflow-wrap: anywhere;
 }
+
+.note-editor-conflict { margin: 12px 0; padding: 12px; border: 1px solid var(--line); border-radius: var(--radius-sm); font-size: var(--text-sm); }
+.note-editor-conflict p { margin: 0 0 8px; color: var(--ink-soft); }
+.note-editor-conflict blockquote { margin: 0 0 10px; white-space: pre-wrap; overflow-wrap: anywhere; }
 
 .note-editor label {
   display: block;

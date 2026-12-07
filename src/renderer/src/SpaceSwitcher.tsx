@@ -1,6 +1,6 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
-import { Check, ChevronDown, FolderPlus, LoaderCircle, PanelsTopLeft } from 'lucide-react'
+import { ArrowUpRight, Check, ChevronDown, FolderPlus, LoaderCircle, PanelsTopLeft, Plus } from 'lucide-react'
 import type { SpaceSummary } from '../../shared/spaces'
 import type { UiLang } from '../../shared/types'
 import { spaceError } from './Spaces'
@@ -106,30 +106,35 @@ export function SpaceSwitcher({ ui, spaces, activeSpaceId, pendingId, onSwitch, 
     </button>
     {menuPresent && createPortal(<div ref={menu} id={id} className="space-switch-menu" data-state={open ? 'open' : 'closing'} inert={!open} aria-hidden={!open} style={{ top: position.top, right: position.right, maxHeight: `min(520px, calc(100vh - ${position.top + 12}px))` }} role="menu" aria-label={zh ? '切换文章空间' : 'Switch article space'} aria-busy={busy || !!pendingId}>
       <div className="space-switch-list">
-        {items.map(space => {
-          const unavailable = spaceAvailabilityCopy(space, ui), current = space.id === activeSpaceId
-          const activity = space.activity?.kind === 'translation' ? (zh ? '正在翻译' : 'Translating') : space.activity?.kind === 'external-write' ? (zh ? '文件已更新' : 'Files updated') : ''
-          const taskStatus = space.codexTask ? codexPhaseLabel(space.codexTask.phase, ui) : ''
-          return <button type="button" role="menuitemradio" aria-checked={current} tabIndex={-1} key={space.id}
-            className={`space-switch-item${current ? ' is-current' : ''}`} disabled={busy || !!pendingId || !!unavailable}
-            title={`${space.name}\n${space.root}${space.activity?.path ? `\n${space.activity.path}` : ''}`}
-            onClick={() => void run(() => onSwitch(space.id))}>
-            <SpaceCover space={space} />
-            <span className="space-switch-copy"><span className="space-switch-item-name">{space.name}</span>
-              <span className="space-switch-detail">{unavailable || taskStatus || (space.activity?.kind === 'translation' ? activity : '') || (typeof space.changedCount === 'number' && space.changedCount > 0
-                ? <span className="space-changes"><span aria-hidden="true" />{zh ? `${space.changedCount} 篇改动待查看` : `${space.changedCount} updated`}</span>
-                : space.changeIssue ? (zh ? '改动检查暂不可用' : 'Change check unavailable') : activity || (space.windowOpen && !current ? (zh ? '已在独立窗口打开' : 'Open in another window') : space.lastTitle ?? space.root))}</span>
-            </span>
-            <span className="space-switch-check">{pendingId === space.id ? <LoaderCircle className="spin" size={15} /> : current ? <Check size={16} /> : null}</span>
-          </button>
-        })}
+        {items.map(space => <SpaceSwitchRow key={space.id} space={space} ui={ui} current={space.id === activeSpaceId} pending={pendingId === space.id} disabled={busy || !!pendingId}
+          onSwitch={() => void run(() => onSwitch(space.id))} onNewWindow={() => void run(() => window.api.openSpaceWindow(space.id))} />)}
         {!items.length && <p className="space-switch-empty">{zh ? '添加文章文件夹，创建第一个空间。' : 'Add an article folder to create your first space.'}</p>}
       </div>
       {error && <p className="space-switch-error" role="alert">{error}</p>}
       <div className="space-switch-actions">
+        <button type="button" role="menuitem" tabIndex={-1} disabled={busy || !!pendingId} onClick={() => void run(() => window.api.newWindow())}><Plus size={15} />{zh ? '新建窗口' : 'New window'}</button>
         <button type="button" role="menuitem" tabIndex={-1} disabled={busy || !!pendingId} onClick={() => void run(onAdd)}><FolderPlus size={15} />{zh ? '添加文件夹…' : 'Add folder…'}</button>
         <button type="button" role="menuitem" tabIndex={-1} disabled={busy || !!pendingId} onClick={() => { close(); onManage() }}><PanelsTopLeft size={15} />{zh ? '管理空间' : 'Manage spaces'}</button>
       </div>
     </div>, document.body)}
+  </div>
+}
+
+/** Separate buttons keep the new-window affordance keyboard-accessible without nesting controls. */
+export function SpaceSwitchRow({space,ui,current,pending,disabled,onSwitch,onNewWindow}: {space:SpaceSummary;ui:UiLang;current:boolean;pending?:boolean;disabled?:boolean;onSwitch:()=>void;onNewWindow:()=>void}) {
+  const zh=ui==='zh', unavailable=spaceAvailabilityCopy(space,ui)
+  const activity=space.activity?.kind==='translation'?(zh?'正在翻译':'Translating'):space.activity?.kind==='external-write'?(zh?'文件已更新':'Files updated'):''
+  const taskStatus=space.codexTask?codexPhaseLabel(space.codexTask.phase,ui):''
+  const windowLabel=zh?`在新窗口打开 ${space.name}`:`Open ${space.name} in new window`
+  return <div className="space-switch-row" role="none">
+    <button type="button" role="menuitemradio" aria-checked={current} tabIndex={-1} className={`space-switch-item${current?' is-current':''}`} disabled={disabled||!!unavailable}
+      title={`${space.name}\n${space.root}${space.activity?.path?`\n${space.activity.path}`:''}`} onClick={onSwitch}>
+      <SpaceCover space={space}/><span className="space-switch-copy"><span className="space-switch-item-name">{space.name}</span>
+        <span className="space-switch-detail">{unavailable||taskStatus||(space.activity?.kind==='translation'?activity:'')||(typeof space.changedCount==='number'&&space.changedCount>0
+          ?<span className="space-changes"><span aria-hidden="true"/>{zh?`${space.changedCount} 篇改动待查看`:`${space.changedCount} updated`}</span>
+          :space.changeIssue?(zh?'改动检查暂不可用':'Change check unavailable'):activity||(space.windowOpen&&!current?(zh?'已在独立窗口打开':'Open in another window'):space.lastTitle??space.root))}</span></span>
+      <span className="space-switch-check">{pending?<LoaderCircle className="spin" size={15}/>:current?<Check size={16}/>:null}</span>
+    </button>
+    <button type="button" role="menuitem" tabIndex={-1} className="btn icon ghost space-window-open" aria-label={windowLabel} title={windowLabel} disabled={disabled||!!unavailable} onClick={onNewWindow}><ArrowUpRight size={16}/></button>
   </div>
 }

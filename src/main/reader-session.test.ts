@@ -19,7 +19,7 @@ vi.mock('./speech-worker?modulePath', () => ({ default: '/unused/speech-worker.j
 vi.mock('./icon.png?asset', () => ({ default: '/unused/icon.png' }))
 vi.mock('chokidar', () => ({ default: {
   watch: (root: string) => {
-    const watcher = { root, handlers: new Map<string, (...args: any[]) => void>(), close: vi.fn(async () => {}) }
+    const watcher = { root, handlers: new Map<string, (...args: any[]) => void>(), close: vi.fn(async () => {}), add: vi.fn(), unwatch: vi.fn() }
     mocked.watchers.push(watcher)
     return { ...watcher, on(event: string, listener: (...args: any[]) => void) { watcher.handlers.set(event, listener); return this } }
   }
@@ -31,10 +31,12 @@ let fixture: string
 let roots: string[]
 const sessions: ReaderSession[] = []
 
+let nextWindowId = 0
 function fakeWindow() {
+  const id = ++nextWindowId
   const mainFrame = {}
-  const webContents = { mainFrame, send: vi.fn() }
-  const window = { webContents, isDestroyed: () => false } as unknown as BrowserWindow
+  const webContents = { id: id + 10000, mainFrame, send: vi.fn() }
+  const window = { id, webContents, isDestroyed: () => false } as unknown as BrowserWindow
   const event = { sender: webContents, senderFrame: mainFrame } as unknown as IpcMainInvokeEvent
   return { window, event, send: webContents.send }
 }
@@ -47,6 +49,226 @@ async function session(id: string, root: string, ai?: ReturnType<typeof createAI
 }
 const invoke = (session: ReaderSession, event: IpcMainInvokeEvent, channel: string, ...args: unknown[]) => session.invoke(channel, event, args)
 const note = (id: string): Note => ({ id, blockId: null, blockKey: 'paragraph:0', quote: 'The original paragraph.', quoteLang: 'source', comment: `A note from ${id}`, createdAt: '2026-11-17T00:00:00.000Z', status: 'open' })
+
+describe('multiple views in one article space', () => {
+  it('shares one watcher while keeping articles, modes, sort and scroll independent', async () => {
+    const source = join(roots[0], 'article.md'), second = join(roots[0], 'second.md')
+    await fs.writeFile(second, '# Second\n\nAnother paragraph.\n')
+    const reader = await session('shared-views', roots[0]), a = fakeWindow(), b = fakeWindow()
+    reader.attach(a.window); reader.attach(b.window, { openPath: null })
+    expect(reader.state(b.window.id).openPath).toBeNull()
+    await Promise.all([invoke(reader, a.event, 'doc:open', source), invoke(reader, b.event, 'doc:open', second)])
+    await invoke(reader, a.event, 'prefs:set', { mode: 'bilingual', bilingualLayout: 'interleaved', librarySort: 'name-desc' })
+    await invoke(reader, b.event, 'prefs:set', { mode: 'source', librarySort: 'title' })
+    await invoke(reader, a.event, 'scroll:save', source, 'left-anchor')
+    await invoke(reader, b.event, 'scroll:save', second, 'right-anchor')
+    reader.focus(a.window.id); reader.focus(b.window.id); reader.focus(a.window.id)
+    expect(reader.state(a.window.id)).toMatchObject({ openPath: source, prefs: { mode: 'bilingual', bilingualLayout: 'interleaved', librarySort: 'name-desc' }, scroll: { [source]: 'left-anchor' } })
+    expect(reader.state(b.window.id)).toMatchObject({ openPath: second, prefs: { mode: 'source', librarySort: 'title' }, scroll: { [second]: 'right-anchor' } })
+    expect(reader.settings().scroll).toMatchObject({ [source]: 'left-anchor', [second]: 'right-anchor' })
+    expect(reader.windows()).toEqual([a.window, b.window])
+    expect(mocked.watchers.filter(watcher => watcher.root === roots[0])).toHaveLength(1)
+    await reader.flush()
+    const saved = JSON.parse(await fs.readFile(join(mocked.userData, 'spaces', 'shared-views', 'settings.json'), 'utf8'))
+    expect(saved).toMatchObject({ openPath: source, scroll: { [source]: 'left-anchor', [second]: 'right-anchor' } })
+  })
+
+  it('keeps separate anchors for the same article and only the focused anchor becomes the legacy default', async () => {
+    const path = join(roots[0], 'article.md'), reader = await session('same-anchor', roots[0]), a = fakeWindow(), b = fakeWindow()
+    reader.attach(a.window); reader.attach(b.window)
+    await Promise.all([invoke(reader, a.event, 'doc:open', path), invoke(reader, b.event, 'doc:open', path)])
+    await invoke(reader, a.event, 'scroll:save', path, 'anchor-a')
+    await invoke(reader, b.event, 'scroll:save', path, 'anchor-b')
+    expect(reader.settings().scroll[path]).toBe('anchor-b')
+    reader.focus(a.window.id)
+    expect(reader.settings().scroll[path]).toBe('anchor-a')
+    expect(reader.state(b.window.id).scroll[path]).toBe('anchor-b')
+    reader.detach(a.window.id)
+    expect(reader.state(b.window.id).openPath).toBe(path)
+    expect(reader.windows()).toEqual([b.window])
+    await expect(invoke(reader, a.event, 'doc:open', path)).rejects.toThrow('ERR_SPACE_NOT_READY')
+  })
+
+  it('broadcasts review edits only to views displaying that article without dropping concurrent notes', async () => {
+    const path = join(roots[0], 'article.md'), other = join(roots[0], 'other.md')
+    await fs.writeFile(other, '# Other\n\nOther paragraph.')
+    const reader = await session('review-events', roots[0]), a = fakeWindow(), b = fakeWindow(), c = fakeWindow()
+    reader.attach(a.window); reader.attach(b.window); reader.attach(c.window)
+    await Promise.all([invoke(reader, a.event, 'doc:open', path), invoke(reader, b.event, 'doc:open', path), invoke(reader, c.event, 'doc:open', other)])
+    a.send.mockClear(); b.send.mockClear(); c.send.mockClear()
+    const id = reader.state().library.find(entry => entry.path === path)!.id
+    await Promise.all([invoke(reader, a.event, 'notes:save', path, note('a'), id), invoke(reader, b.event, 'notes:save', path, note('b'), id)])
+    expect(a.send).toHaveBeenLastCalledWith('review:changed', expect.objectContaining({ sourcePath: path, notes: [note('a'), note('b')] }))
+    expect(b.send).toHaveBeenLastCalledWith('review:changed', expect.objectContaining({ sourcePath: path, notes: [note('a'), note('b')] }))
+    expect(c.send.mock.calls.some(([channel]) => channel === 'review:changed')).toBe(false)
+    await invoke(reader, b.event, 'notes:status', path, 'a', 'resolved', id)
+    expect(a.send).toHaveBeenLastCalledWith('review:changed', expect.objectContaining({ notes: [expect.objectContaining({ id: 'a', status: 'resolved' }), note('b')] }))
+  })
+
+  it('delivers file updates to every matching view and leaves other articles alone', async () => {
+    const path = join(roots[0], 'article.md'), other = join(roots[0], 'other.md')
+    await fs.writeFile(other, '# Other\n\nUnchanged.')
+    const changed = vi.fn(), reader = await session('watch-many', roots[0], undefined, { onViewChange: changed })
+    const a = fakeWindow(), b = fakeWindow(), c = fakeWindow()
+    reader.attach(a.window); reader.attach(b.window); reader.attach(c.window)
+    await Promise.all([invoke(reader, a.event, 'doc:open', path), invoke(reader, b.event, 'doc:open', path), invoke(reader, c.event, 'doc:open', other)])
+    a.send.mockClear(); b.send.mockClear(); c.send.mockClear(); changed.mockClear()
+    await fs.writeFile(path, '# Updated title\n\nChanged once.')
+    mocked.watchers.at(-1)!.handlers.get('change')!(path)
+    await vi.waitFor(() => expect(a.send).toHaveBeenCalledWith('doc:update', expect.objectContaining({ sourcePath: path, text: '# Updated title\n\nChanged once.' })))
+    expect(b.send).toHaveBeenCalledWith('doc:update', expect.objectContaining({ sourcePath: path }))
+    expect(c.send.mock.calls.some(([channel]) => channel === 'doc:update')).toBe(false)
+    expect(changed).toHaveBeenCalledWith(a.window.id)
+    expect(changed).toHaveBeenCalledWith(b.window.id)
+  })
+
+  it('preserves the first same-note edit when a second window saves its stale comment baseline', async () => {
+    const path = join(roots[0], 'article.md'), reader = await session('note-edit-conflict', roots[0]), a = fakeWindow(), b = fakeWindow()
+    reader.attach(a.window); reader.attach(b.window)
+    await Promise.all([invoke(reader, a.event, 'doc:open', path), invoke(reader, b.event, 'doc:open', path)])
+    const id = reader.state().library.find(entry => entry.path === path)!.id, saved = note('same-note')
+    await invoke(reader, a.event, 'notes:save', path, saved, id)
+    await invoke(reader, a.event, 'notes:edit', path, saved.id, 'First window edit', id, saved.comment)
+    a.send.mockClear(); b.send.mockClear()
+    await expect(invoke(reader, b.event, 'notes:edit', path, saved.id, 'Stale second window edit', id, saved.comment)).rejects.toThrow('ERR_NOTE_CONFLICT')
+    expect(a.send.mock.calls.some(([channel]) => channel === 'review:changed')).toBe(false)
+    expect(b.send.mock.calls.some(([channel]) => channel === 'review:changed')).toBe(false)
+    await expect(invoke(reader, b.event, 'notes:get', path)).resolves.toMatchObject({ notes: [{ ...saved, comment: 'First window edit' }] })
+    await invoke(reader, a.event, 'notes:status', path, saved.id, 'resolved', id)
+    await invoke(reader, b.event, 'notes:edit', path, saved.id, 'Refreshed edit', id, 'First window edit')
+    await expect(invoke(reader, a.event, 'notes:get', path)).resolves.toMatchObject({ notes: [{ ...saved, comment: 'Refreshed edit', status: 'resolved' }] })
+  })
+
+  it('preserves navigation branches, rejects a missing history entry, and snapshots by value', async () => {
+    const first = join(roots[0], 'article.md'), second = join(roots[0], 'second.md'), third = join(roots[0], 'third.md')
+    await Promise.all([second, third].map(path => fs.writeFile(path, `# ${path}\n\nText.`)))
+    const reader = await session('history', roots[0]), a = fakeWindow(), b = fakeWindow()
+    reader.attach(a.window, { openPath: null }); reader.attach(b.window, { openPath: null })
+    for (const path of [first, second, third]) await invoke(reader, a.event, 'doc:open', path)
+    expect(reader.state(a.window.id).history).toEqual({ canGoBack: true, canGoForward: false })
+    expect((await reader.navigate(a.window.id, 'back'))?.sourcePath).toBe(second)
+    expect((await reader.navigate(a.window.id, 'back'))?.sourcePath).toBe(first)
+    await invoke(reader, a.event, 'doc:open', third)
+    expect(reader.viewSnapshot(a.window.id).history).toEqual({ entries: [first, third], index: 1 })
+    expect(reader.state(b.window.id).openPath).toBeNull()
+    await fs.unlink(first)
+    await expect(reader.navigate(a.window.id, 'back')).rejects.toThrow()
+    expect(reader.viewSnapshot(a.window.id).history.index).toBe(1)
+    expect(reader.state(a.window.id).openPath).toBe(third)
+    const copy = reader.viewSnapshot(a.window.id); copy.history.entries.push(second); copy.scroll[third] = 'injected'; copy.prefs.mode = 'zh'
+    expect(reader.viewSnapshot(a.window.id)).not.toEqual(copy)
+  })
+
+  it('ignores an older file read finishing after a newer write in all matching windows', async () => {
+    const path = join(roots[0], 'article.md'), reader = await session('newest-watcher', roots[0]), a = fakeWindow(), b = fakeWindow()
+    reader.attach(a.window); reader.attach(b.window)
+    await Promise.all([invoke(reader, a.event, 'doc:open', path), invoke(reader, b.event, 'doc:open', path)])
+    a.send.mockClear(); b.send.mockClear()
+    let release!: () => void, held = false
+    const gate = new Promise<void>(resolve => { release = resolve }), read = fs.readFile.bind(fs)
+    vi.spyOn(fs, 'readFile').mockImplementation(async (...args) => {
+      const text = await read(...args)
+      if (String(args[0]) === path && !held) { held = true; await gate }
+      return text
+    })
+    const watcher = mocked.watchers.at(-1)!
+    await fs.writeFile(path, '# Older external change\n\nFirst write.')
+    watcher.handlers.get('change')!(path)
+    await vi.waitFor(() => expect(held).toBe(true))
+    const latest = '# Latest external change\n\nSecond write.'
+    await fs.writeFile(path, latest); watcher.handlers.get('change')!(path)
+    try { await vi.waitFor(() => expect(a.send).toHaveBeenCalledWith('doc:update', expect.objectContaining({ text: latest }))) }
+    finally { release() }
+    await new Promise(resolve => setTimeout(resolve, 40))
+    for (const owner of [a, b]) {
+      const updates = owner.send.mock.calls.filter(([channel]) => channel === 'doc:update')
+      expect(updates.at(-1)?.[1]).toMatchObject({ sourcePath: path, text: latest })
+    }
+  })
+
+  it('does not retarget a late open to a different attached window', async () => {
+    const path = join(roots[0], 'article.md'), reader = await session('late-view-open', roots[0]), a = fakeWindow(), b = fakeWindow()
+    reader.attach(a.window); reader.attach(b.window, { openPath: null })
+    let release!: () => void, held = false
+    const gate = new Promise<void>(resolve => { release = resolve }), read = fs.readFile.bind(fs)
+    vi.spyOn(fs, 'readFile').mockImplementation(async (...args) => { if (String(args[0]) === path && !held) { held = true; await gate }; return read(...args) })
+    const pending = reader.openDocument(path, a.window.id)
+    await vi.waitFor(() => expect(held).toBe(true))
+    reader.detach(a.window.id); reader.focus(b.window.id)
+    release(); await pending
+    expect(reader.state(b.window.id).openPath).toBeNull()
+    expect(reader.settings().openPath).toBeNull()
+  })
+
+  it('rejects a stale paragraph editor in the second window after the first saves', async () => {
+    const path = join(roots[0], 'article.md'), reader = await session('two-editors', roots[0]), a = fakeWindow(), b = fakeWindow()
+    reader.attach(a.window); reader.attach(b.window)
+    const documentId = reader.state().library[0].id, key = parseDocument(await fs.readFile(path, 'utf8'), '').blocks[1].key
+    const left = await invoke(reader, a.event, 'paragraph:open-edit', path, { side: 'source', blockKey: key }, documentId)
+    const right = await invoke(reader, b.event, 'paragraph:open-edit', path, { side: 'source', blockKey: key }, documentId)
+    await invoke(reader, a.event, 'paragraph:save-edit', path, { id: left.id, markdown: 'Saved in window A.' }, documentId)
+    await expect(invoke(reader, b.event, 'paragraph:save-edit', path, { id: right.id, markdown: 'Stale window B.' }, documentId)).rejects.toThrow('ERR_DOCUMENT_CONFLICT')
+    expect(await fs.readFile(path, 'utf8')).toContain('Saved in window A.')
+    expect(await fs.readFile(path, 'utf8')).not.toContain('Stale window B.')
+  })
+
+  it('limits a temporary reader to its source and counterpart and preserves its baseline on promotion', async () => {
+    const path = join(roots[0], 'article.md'), neighbor = join(roots[0], 'private.md'), target = join(roots[0], 'article.zh.md')
+    await fs.writeFile(neighbor, '# Unopened neighbor\n\nDo not include in the temporary library.')
+    await fs.writeFile(target, '# 译文\n\n原来的段落。')
+    const temporary = await session('temporary', roots[0], undefined, { temporaryFile: path }), a = fakeWindow()
+    temporary.attach(a.window)
+    expect(temporary.state().temporaryFile).toBe(path)
+    expect(temporary.state().library.map(entry => entry.path)).toEqual([path])
+    expect(await fs.stat(join(roots[0], '.mdduck', 'library.json')).catch(() => null)).toBeNull()
+    expect(mocked.watchers.at(-1)!.root).toEqual([path, target])
+    await expect(invoke(temporary, a.event, 'doc:open', neighbor)).rejects.toThrow('ERR_NOT_IN_FOLDER')
+    const read = vi.spyOn(fs, 'readFile')
+    expect((await invoke(temporary, a.event, 'doc:open', path)).zhText).toContain('译文')
+    expect(read.mock.calls.some(([file]) => String(file) === neighbor)).toBe(false)
+    await fs.appendFile(path, '\nA later edit retained during promotion.\n')
+    temporary.detach(a.window.id); await temporary.dispose(); sessions.splice(sessions.indexOf(temporary), 1)
+    const registered = await session('promoted', roots[0]), b = fakeWindow(); registered.attach(b.window)
+    const entry = registered.state().library.find(entry => entry.path === path)!
+    expect(entry.changes?.changed).toBe(true)
+    const compared = await invoke(registered, b.event, 'changes:get', path, entry.id)
+    expect(compared.baseline.sourceText).not.toContain('A later edit')
+    expect(compared.current.sourceText).toContain('A later edit')
+  })
+
+  it('restores a custom temporary counterpart but rejects other Markdown reads and writes', async () => {
+    const path = join(roots[0], 'article.md'), target = join(roots[0], 'translation-custom.md'), neighbor = join(roots[0], 'private.md')
+    await fs.writeFile(target, '# 自选译文\n\n自选的中文段落。')
+    await fs.writeFile(neighbor, '# Private\n\nNeighbor text.')
+    const { translationMetadataPath } = await import('./document-translation')
+    const association = translationMetadataPath(path, 'association')
+    await fs.mkdir(join(roots[0], '.review', 'translations'), { recursive: true })
+    await fs.writeFile(association, JSON.stringify({ version: 2, sourceFile: 'article.md', targetRelative: 'translation-custom.md' }))
+    const reader = await session('custom-temp', roots[0], undefined, { temporaryFile: path }), a = fakeWindow(); reader.attach(a.window)
+    expect(await reader.allowed(target)).toBe(true)
+    expect(await reader.allowed(neighbor)).toBe(false)
+    expect((await invoke(reader, a.event, 'doc:open', path)).zhText).toContain('自选译文')
+    await expect(invoke(reader, a.event, 'translation:info', neighbor)).rejects.toThrow('ERR_NOT_IN_FOLDER')
+    await expect(invoke(reader, a.event, 'notes:save', neighbor, note('wrong'), reader.state().library[0].id)).rejects.toThrow()
+  })
+
+  it('updates all view anchors and review records when explicit pairing inserts block IDs', async () => {
+    const path = join(roots[0], 'article.md'), target = join(roots[0], 'article.zh.md')
+    const source = '# Article\n\nOne paragraph.\n\nSecond paragraph.'
+    await fs.writeFile(path, source); await fs.writeFile(target, '# 文章\n\n第一段落。\n\n第二段落。')
+    const reader = await session('multi-lock', roots[0]), a = fakeWindow(), b = fakeWindow(); reader.attach(a.window); reader.attach(b.window)
+    await Promise.all([invoke(reader, a.event, 'doc:open', path), invoke(reader, b.event, 'doc:open', path)])
+    const blocks = parseDocument(source, '').blocks, id = reader.state().library[0].id
+    await invoke(reader, a.event, 'scroll:save', path, blocks[1].key); await invoke(reader, b.event, 'scroll:save', path, blocks[2].key)
+    const plan = await invoke(reader, a.event, 'alignment:preview', path, id)
+    await invoke(reader, a.event, 'alignment:apply', path, plan.id, id)
+    const after = parseDocument(await fs.readFile(path, 'utf8'), '').blocks
+    expect(reader.state(a.window.id).scroll[path]).toBe(after[1].key)
+    expect(reader.state(b.window.id).scroll[path]).toBe(after[2].key)
+    expect(a.send).toHaveBeenCalledWith('review:changed', expect.objectContaining({ sourcePath: path }))
+    expect(b.send).toHaveBeenCalledWith('review:changed', expect.objectContaining({ sourcePath: path }))
+  })
+})
 
 beforeEach(async () => {
   fixture = await fs.realpath(await fs.mkdtemp(join(tmpdir(), 'md-duck-reader-session-')))
@@ -329,6 +551,7 @@ describe('independent article-space reader sessions', () => {
     const [reopenedA, reopenedB] = await Promise.all([session('first', roots[0]), session('second', roots[1])])
     expect(reopenedA.state()).toMatchObject({ openPath: firstPath, scroll: { [firstPath]: 'paragraph:first' }, prefs: { fontSize: 24, mode: 'bilingual' } })
     expect(reopenedB.state()).toMatchObject({ openPath: secondPath, scroll: { [secondPath]: 'paragraph:second' }, prefs: { fontSize: 17, mode: 'source' } })
+    reopenedA.attach(one.window)
     await expect(invoke(reopenedA, one.event, 'notes:get', firstPath)).resolves.toMatchObject({ notes: [note('first')] })
   })
 
@@ -385,7 +608,8 @@ describe('independent article-space reader sessions', () => {
     respond(responseFor(fetcher.mock.calls[0][1]))
     await vi.waitFor(() => expect(a.busy()).toBe(false), { timeout: 3000 })
     expect(a.summary().activity?.kind).not.toBe('translation')
-    expect(await invoke(a, shared.event, 'translation:info', firstPath)).toMatchObject({ task: { phase: 'complete' } })
+    const restoredOwner = fakeWindow(); a.attach(restoredOwner.window)
+    expect(await invoke(a, restoredOwner.event, 'translation:info', firstPath)).toMatchObject({ task: { phase: 'complete' } })
     await vi.waitFor(async () => {
       expect(await fs.readFile(join(roots[0], 'article.zh.md'), 'utf8')).toContain('译文内容')
       expect(a.busy()).toBe(false)
@@ -547,6 +771,19 @@ describe('paragraph editing and reverts at the reader boundary', () => {
 })
 
 describe('application-wide reading preferences', () => {
+  it('applies global updates to both views while rejecting stale global values in a restored window seed', async () => {
+    const { createGlobalPreferences } = await import('./global-preferences')
+    const store = createGlobalPreferences(join(mocked.userData, 'application-preferences.json'))
+    let reader: ReaderSession | undefined
+    const globalPreferences = { load: store.load, update: async (patch: Partial<import('../shared/types').Preferences>) => { const next = await store.update(patch); reader?.applyGlobalPreferences(next); return next } }
+    reader = await session('shared-global', roots[0], undefined, { globalPreferences })
+    const a = fakeWindow(), b = fakeWindow(); reader.attach(a.window, { prefs: { mode: 'zh' } }); reader.attach(b.window, { prefs: { mode: 'source' } })
+    await invoke(reader, a.event, 'prefs:set', { theme: 'sepia', ui: 'zh', fontSize: 24 })
+    expect(reader.state(b.window.id).prefs).toMatchObject({ theme: 'sepia', ui: 'zh', fontSize: 24, mode: 'source' })
+    const c = fakeWindow(); reader.attach(c.window, { prefs: { theme: 'paper', ui: 'en', fontSize: 16, mode: 'bilingual' } })
+    expect(reader.state(c.window.id).prefs).toMatchObject({ theme: 'sepia', ui: 'zh', fontSize: 24, mode: 'bilingual' })
+    expect(reader.state(a.window.id).prefs.mode).toBe('zh')
+  })
   it('shares language and type while retaining each space mode and sorting', async () => {
     const { createGlobalPreferences } = await import('./global-preferences')
     const store = createGlobalPreferences(join(mocked.userData,'application-preferences.json'))

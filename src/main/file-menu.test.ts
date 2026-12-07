@@ -29,6 +29,25 @@ beforeEach(async () => {
 afterEach(async () => { await rm(sandbox, { recursive: true, force: true }) })
 
 describe('native library file actions', () => {
+  it('opens a source in a new reader only after checking the still-current row and real path', async () => {
+    const actions = service(), opened = vi.fn(async () => {})
+    const session = await actions.prepare(entry.path)
+    await actions.execute(session, { action: 'open-new-window', target: 'source' }, () => false, opened)
+    expect(opened).toHaveBeenCalledExactlyOnceWith(entry.path)
+    expect(open).not.toHaveBeenCalled()
+    context.revision++
+    await expect(actions.execute(session, { action: 'open-new-window', target: 'source' }, () => false, opened)).rejects.toThrow('ERR_NOT_IN_FOLDER')
+    expect(opened).toHaveBeenCalledTimes(1)
+  })
+
+  it('does not open a reference window after cancellation or without an explicit opener', async () => {
+    const actions = service(), session = await actions.prepare(entry.path), opened = vi.fn(async () => {})
+    expect(await actions.execute(session, { action: 'open-new-window', target: 'source' }, () => true, opened)).toBeNull()
+    expect(opened).not.toHaveBeenCalled()
+    await expect(actions.execute(session, { action: 'open-new-window', target: 'source' })).rejects.toThrow('ERR_NOT_IN_FOLDER')
+    await expect(actions.execute(session, { action: 'open-new-window', target: 'translation' }, () => false, opened)).rejects.toThrow('ERR_NOT_IN_FOLDER')
+  })
+
   it('resolves either exact row path while keeping the source and translation distinct', async () => {
     const actions = service()
     const session = await actions.prepare(entry.zhPath)

@@ -5,6 +5,7 @@ import type { ArticleStage, LibraryChange, LibraryCommand, LibraryFolder } from 
 import type { LibraryEntry, LibrarySort, UiLang } from '../../shared/types'
 import { buildLibraryTree, countChangedLibraryArticles, countLibraryChangeIssues, filterLibraryTree, libraryDestinations, libraryErrorCopy, libraryName, libraryParent, libraryRelative, normalizeLibrarySort, parseArticleTitles, sameLibraryPath, type LibraryNode } from './library-tree'
 import './library-panel.css'
+import { newWindowRequested } from './window-actions'
 import { emptyLibraryView, readLibraryView, writeLibraryView } from './library-view'
 
 type Props = {
@@ -18,6 +19,7 @@ type Props = {
   sort?: LibrarySort
   onSortChange: (sort: LibrarySort) => void
   onOpen: (path: string) => void
+  onOpenNewWindow: (path: string) => void
   onFileMenu: (path: string, position: { x: number; y: number }) => void
   onChange: (change: LibraryChange) => void
   onError: (message: string) => void
@@ -36,7 +38,7 @@ const words = {
     noRoot: '先打开一个本地文件夹', noArticles: '还没有文章，可以新建或放入 Markdown 文件。', noArchived: '没有已归档的文章或文件夹', noMatch: '没有找到匹配的文章或文件夹',
     sort: '排序', nameAsc: '名称升序', nameDesc: '名称降序', titleSort: '文章标题', manualSort: '手动排序', useManual: '切换为手动排序', nameSortHint: '按文件夹或文件名称排序，数字按顺序排列',
     menu: '管理', rename: '重命名', move: '移动到…', archive: '归档', restore: '恢复归档', stage: '标记进度', up: '上移', down: '下移',
-    fileActions: '文件位置与打开方式…', cancel: '取消', save: '保存', busy: '正在处理…', close: '关闭',
+    newWindow: '在新窗口打开', fileActions: '文件位置与打开方式…', cancel: '取消', save: '保存', busy: '正在处理…', close: '关闭',
     name: '名称', titles: '文章标题，每行一篇', titleHint: '一次最多 50 篇。每篇创建独立文件夹，内含 article.md，方便一起保存译文和图片。',
     destination: '目标文件夹', location: '本地位置', root: '文章库根目录',
     realFolder: '会在本地磁盘创建真实文件夹，文件管理器中也能看到。', realArticles: '将在这个本地文件夹中创建 Markdown 草稿。',
@@ -57,7 +59,7 @@ const words = {
     noRoot: 'Open a local folder first', noArticles: 'No articles yet. Create drafts or add Markdown files.', noArchived: 'No archived articles or folders', noMatch: 'No matching articles or folders',
     sort: 'Sort', nameAsc: 'Name A–Z', nameDesc: 'Name Z–A', titleSort: 'Article title', manualSort: 'Manual order', useManual: 'Switch to manual order', nameSortHint: 'Sort by folder or file name, with numbers in natural order',
     menu: 'Manage', rename: 'Rename', move: 'Move to…', archive: 'Archive', restore: 'Restore', stage: 'Set progress', up: 'Move up', down: 'Move down',
-    fileActions: 'File location and open options…', cancel: 'Cancel', save: 'Save', busy: 'Working…', close: 'Close',
+    newWindow: 'Open in new window', fileActions: 'File location and open options…', cancel: 'Cancel', save: 'Save', busy: 'Working…', close: 'Close',
     name: 'Name', titles: 'Article titles, one per line', titleHint: 'Up to 50 at once. Each article gets its own folder with article.md, keeping translations and images together.',
     destination: 'Destination folder', location: 'Local location', root: 'Library root',
     realFolder: 'This creates a real folder on disk, visible in your file manager.', realArticles: 'Markdown drafts will be created in this local folder.',
@@ -73,7 +75,7 @@ const words = {
   }
 }
 
-export function LibraryPanel({ spaceId, root, entries, folders, issue, ui, currentPath, sort, onSortChange, onOpen, onFileMenu, onChange, onError }: Props) {
+export function LibraryPanel({ spaceId, root, entries, folders, issue, ui, currentPath, sort, onSortChange, onOpen, onOpenNewWindow, onFileMenu, onChange, onError }: Props) {
   const copy = words[ui]
   const sortMode = normalizeLibrarySort(sort)
   const [initialView] = useState(() => {
@@ -174,7 +176,7 @@ export function LibraryPanel({ spaceId, root, entries, folders, issue, ui, curre
               <span className="library-folder-count" aria-label={`${node.count} ${copy.folderCount}`}>{node.count}</span>
             </span>
           </button> : <button type="button" className="library-article-open" aria-current={active ? 'page' : undefined}
-            title={`${node.entry.title}\n${node.path}${node.entry.zhPath ? `\n${node.entry.zhPath}` : ''}`} onClick={() => onOpen(node.path)}
+            title={`${node.entry.title}\n${node.path}${node.entry.zhPath ? `\n${node.entry.zhPath}` : ''}`} onClick={event => { if (newWindowRequested(event, window.api.platform)) { event.preventDefault(); onOpenNewWindow(node.path) } else onOpen(node.path) }}
             onKeyDown={(event) => {
               if (event.key === 'ContextMenu' || event.shiftKey && event.key === 'F10') {
                 event.preventDefault(); const rect = event.currentTarget.getBoundingClientRect()
@@ -248,6 +250,7 @@ export function LibraryPanel({ spaceId, root, entries, folders, issue, ui, curre
         {menuTarget && <div className="library-menu-divider" role="separator" />}
       </>}
       {menuTarget && <>
+        {!menuTarget.folder && <><button role="menuitem" type="button" disabled={busy} onClick={() => { closeMenu(); onOpenNewWindow(menuTarget.path) }}>{copy.newWindow}</button><div className="library-menu-divider" role="separator" /></>}
         <button role="menuitem" type="button" disabled={busy} onClick={() => menuAction('rename')}>{copy.rename}</button>
         <button role="menuitem" type="button" disabled={busy} onClick={() => menuAction('move')}>{copy.move}</button>
         {!menuTarget.folder && <>
