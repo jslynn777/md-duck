@@ -19,6 +19,12 @@ function contextHost(element: Element): Element | null {
   return block.contains(host) ? host : null
 }
 
+function currentText(node: Node): string {
+  const copy = node.cloneNode(true) as Node & { querySelectorAll?: (selector:string) => NodeListOf<Element> }
+  copy.querySelectorAll?.('[data-note-ignore],.tools').forEach(item => item.remove())
+  return copy.textContent ?? ''
+}
+
 /** Read only the text that surrounds this rendered word; never change the user's selection. */
 export function sentenceForElement(element: Element): string | undefined {
   const host = contextHost(element)
@@ -26,8 +32,8 @@ export function sentenceForElement(element: Element): string | undefined {
   const prefix = element.ownerDocument.createRange()
   prefix.selectNodeContents(host)
   prefix.setEndBefore(element)
-  const text = host.textContent ?? ''
-  return sentenceAt(text, prefix.toString().length) || undefined
+  const text = currentText(host)
+  return sentenceAt(text, currentText(prefix.cloneContents()).length) || undefined
 }
 
 /** Get the context for a selected word using its actual position in the paragraph. */
@@ -39,5 +45,5 @@ export function sentenceForRange(range: Range): string | undefined {
   const prefix = range.cloneRange()
   prefix.selectNodeContents(host)
   prefix.setEnd(start, range.startOffset)
-  return sentenceAt(host.textContent ?? '', prefix.toString().length) || undefined
+  return sentenceAt(currentText(host), currentText(prefix.cloneContents()).length) || undefined
 }

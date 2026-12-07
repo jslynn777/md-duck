@@ -7,6 +7,10 @@ import { createTranslationAlignment } from '../shared/translation-alignment'
 import { parseDocument } from '../shared/markdown'
 import type { AIMessage } from '../shared/ai'
 import type { TranslationState } from '../shared/translation'
+import { createDocumentEditor } from './document-edit'
+import { createAlignmentLocker } from './alignment-lock'
+import { compareDocumentChanges } from '../shared/document-changes'
+import { documentRevision } from './document-change-store'
 
 let root: string
 let translator: ReturnType<typeof createDocumentTranslator>
@@ -29,6 +33,101 @@ async function paired(sourceText = '# Article\n\nFirst paragraph.\n\nSecond para
 }
 
 describe('translation previews and incremental synchronization', () => {
+  it('distinguishes existing bilingual files without provenance from known changed translations', async () => {
+    const fixture = await paired()
+    expect(await translator.inspect(fixture.source)).toMatchObject({ hasSyncBaseline: true, canSync: false })
+    await fs.unlink(fixture.metadata)
+    expect(await translator.inspect(fixture.source)).toMatchObject({ hasTranslation: true, hasSyncBaseline: false, canSync: true })
+    const locker = createAlignmentLocker({ root }), lock = await locker.preview(fixture.source, fixture.target)
+    await locker.apply(lock.id)
+    expect(await translator.inspect(fixture.source)).toMatchObject({ hasSyncBaseline: false, canSync: true })
+  })
+  it('retains translation provenance after original and translation microedits, then syncs only the pending source paragraph', async () => {
+    const source = join(root, 'article.md')
+    await fs.writeFile(source, '# Article\n\nFirst paragraph.\n\nSecond paragraph.')
+    await translator.start(source, connection(async messages => reply(messages, text => ({ Article: '标题', 'First paragraph.': '第一段。', 'Second paragraph.': '第二段。' })[text] ?? text)))
+    await vi.waitFor(() => expect(progress.at(-1)?.phase).toBe('complete'))
+    const target = await translator.getTargetPath(source)
+    const original = await fs.readFile(source, 'utf8'), translated = await fs.readFile(target, 'utf8')
+    expect(JSON.parse(await fs.readFile(translationMetadataPath(source, 'alignment'), 'utf8')).translationBaseline.sourceHash).toBeTruthy()
+    const editor = createDocumentEditor({ root, translationFor: path => translator.getTargetPath(path) })
+    const sourceEdit = await editor.open(source, { side: 'source', blockKey: parseDocument(original, '').blocks[1].key })
+    await editor.save(sourceEdit.id, 'Revised first paragraph.')
+    expect(await translator.inspect(source)).toMatchObject({ canSync: true, changedBlocks: 1 })
+    const targetEdit = await editor.open(source, { side: 'zh', blockKey: parseDocument(translated, '').blocks[2].key })
+    await editor.save(targetEdit.id, '第二段，手动补充。')
+    expect(await translator.inspect(source)).toMatchObject({ canSync: true, changedBlocks: 1 })
+    const request = vi.fn(async (messages: AIMessage[]) => reply(messages, () => '更新后的第一段。'))
+    const preview = await translator.preview(source, { mode: 'incremental' }, connection(request))
+    expect(preview.changes).toHaveLength(1)
+    expect(JSON.parse(request.mock.calls[0][0][1].content).segments.map((item: { text: string }) => item.text)).toEqual(['Revised first paragraph.'])
+    await translator.applyPreview(source, preview.id)
+    expect(await translator.inspect(source)).toMatchObject({ canSync: false, changedBlocks: 0 })
+    expect(await fs.readFile(target, 'utf8')).toContain('第二段，手动补充。')
+  })
+
+  it('locking explicit IDs does not certify an externally edited original as translated', async () => {
+    const fixture = await paired()
+    await fs.writeFile(fixture.source, fixture.sourceText.replace('First paragraph.', 'Pending revision.'))
+    const locker = createAlignmentLocker({ root }), lock = await locker.preview(fixture.source, fixture.target)
+    await locker.apply(lock.id)
+    expect(await translator.inspect(fixture.source)).toMatchObject({ canSync: true, changedBlocks: 1 })
+    expect((await translator.inspectAlignment(fixture.source)).state).toBe('valid')
+    const request = vi.fn(async (messages: AIMessage[]) => reply(messages, () => '新译文。'))
+    const preview = await translator.preview(fixture.source, { mode: 'incremental' }, connection(request))
+    expect(preview.changes).toHaveLength(1)
+    expect(JSON.parse(request.mock.calls[0][0][1].content).segments.map((item: { text: string }) => item.text)).toEqual(['Pending revision.'])
+  })
+
+  it('does not clear pending source edits when polishing Chinese', async () => {
+    const fixture = await paired('<!-- block:a -->\nFirst.\n\n<!-- block:b -->\nSecond.', '<!-- block:a -->\n第一。\n\n<!-- block:b -->\n第二。')
+    await fs.writeFile(fixture.source, fixture.sourceText.replace('First.', 'Revised first.'))
+    const preview = await translator.preview(fixture.source, { mode: 'polish', targetKey: 'id:a' }, connection(async messages => reply(messages, () => '润色译文。')))
+    await translator.applyPreview(fixture.source, preview.id)
+    expect(await translator.inspect(fixture.source)).toMatchObject({ canSync: true, changedBlocks: 1 })
+    expect((await translator.inspectAlignment(fixture.source)).state).toBe('valid')
+  })
+
+  it('partial translation uses per-block provenance even when the source later returns to the old whole-file hash', async () => {
+    const fixture = await paired('<!-- block:a -->\nFirst.\n\n<!-- block:b -->\nSecond.', '<!-- block:a -->\n第一。\n\n<!-- block:b -->\n第二。')
+    await fs.writeFile(fixture.source, fixture.sourceText.replace('First.', 'Changed first.').replace('Second.', 'Changed second.'))
+    const preview = await translator.preview(fixture.source, { mode: 'retranslate', sourceKey: 'id:a' }, connection(async messages => reply(messages, () => '新第一段。')))
+    await translator.applyPreview(fixture.source, preview.id)
+    await fs.writeFile(fixture.source, fixture.sourceText)
+    expect(await translator.inspect(fixture.source)).toMatchObject({ canSync: true, changedBlocks: 1 })
+    const request = vi.fn(async (messages: AIMessage[]) => reply(messages))
+    await translator.preview(fixture.source, { mode: 'incremental' }, connection(request))
+    expect(JSON.parse(request.mock.calls[0][0][1].content).segments.map((item: { text: string }) => item.text)).toEqual(['First.'])
+  })
+
+  it('preserves deletion provenance when another paragraph is microedited', async () => {
+    const fixture = await paired('<!-- block:a -->\nFirst.\n\n<!-- block:b -->\nRemoved.\n\n<!-- block:c -->\nLast.', '<!-- block:a -->\n第一。\n\n<!-- block:b -->\n删除段。\n\n<!-- block:c -->\n最后。')
+    await fs.writeFile(fixture.source, '<!-- block:a -->\nFirst.\n\n<!-- block:c -->\nLast.')
+    const editor = createDocumentEditor({ root, translationFor: path => translator.getTargetPath(path) })
+    const opened = await editor.open(fixture.source, { side: 'source', blockKey: 'id:a' })
+    await editor.save(opened.id, 'Revised first.')
+    const preview = await translator.preview(fixture.source, { mode: 'incremental' }, connection(async messages => reply(messages, () => '更新第一。')))
+    expect(preview.changes).toHaveLength(2)
+    expect(preview.changes.some(change => change.targetKey === 'id:b' && change.after === '')).toBe(true)
+    await translator.applyPreview(fixture.source, preview.id)
+    expect(await translator.inspect(fixture.source)).toMatchObject({ canSync: false })
+    expect(await fs.readFile(fixture.target, 'utf8')).not.toContain('删除段。')
+  })
+  it('keeps the actual translated source version when a source paragraph is reverted', async () => {
+    const fixture = await paired('<!-- block:a -->\nOriginal.', '<!-- block:a -->\n原始译文。')
+    const revised = '<!-- block:a -->\nRevised.'
+    await fs.writeFile(fixture.source, revised)
+    const preview = await translator.preview(fixture.source, { mode: 'incremental' }, connection(async messages => reply(messages, () => '新版译文。')))
+    await translator.applyPreview(fixture.source, preview.id)
+    const current = { sourceText: revised, zhText: await fs.readFile(fixture.target, 'utf8') }
+    const baseline = { sourceText: fixture.sourceText, zhText: fixture.targetText }
+    const change = compareDocumentChanges(baseline, current).find(change => change.side === 'source')!
+    const editor = createDocumentEditor({ root, translationFor: path => translator.getTargetPath(path) })
+    await editor.revert(fixture.source, { documentId: 'fixture', revision: documentRevision(current), baselineAt: '2026-12-07T00:00:00.000Z', changed: true, baseline, current }, change.id)
+    expect(await fs.readFile(fixture.source, 'utf8')).toBe(fixture.sourceText)
+    expect(await fs.readFile(fixture.target, 'utf8')).toBe('<!-- block:a -->\n新版译文。')
+    expect(await translator.inspect(fixture.source)).toMatchObject({ canSync: true, changedBlocks: 1 })
+  })
   it('requests only changed prose, keeps manual target edits, and writes nothing until apply', async () => {
     const fixture = await paired()
     const updated = fixture.sourceText.replace('First paragraph.', 'A revised first paragraph.')

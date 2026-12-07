@@ -3,18 +3,20 @@ import { constants, promises as fs } from 'node:fs'
 import { basename, dirname, join, relative, sep } from 'node:path'
 import type { LearnedWord, Note, NotesResult, ReviewCandidate, ReviewIssue } from '../shared/types'
 import { editNoteComment } from '../shared/note-edits'
+import { validNoteRange } from '../shared/range-notes'
 import { normalizeQuoteText, validQuoteAnchor } from '../shared/quote-anchor'
 import { parseDocument } from '../shared/markdown'
 import { assertReviewPath, assertReviewSource, readRegularReviewFile, readReviewFile, writeReviewFile } from './review-files'
 import { withFileTransaction } from './file-transaction'
 import { planLegacyReviewMigration } from './review-migration'
+import { validWordCacheEntry, type WordExplanationCacheEntry } from '../shared/word-cache'
 import type { AlignmentLockPreview } from '../shared/alignment-lock'
 
-type Data = { notes: Note[]; words: LearnedWord[] }
+type Data = { notes: Note[]; words: LearnedWord[]; wordExplanations?: WordExplanationCacheEntry[] }
 type Snapshot = Data & { version: 2; document: string }
 type Migration = ReturnType<typeof planLegacyReviewMigration> & { version: 1 }
 type Candidate = { name: string; sourceText: string; zhText?: string | null }
-type Loaded = NotesResult & { words: LearnedWord[] }
+type Loaded = NotesResult & { words: LearnedWord[]; wordExplanations?: WordExplanationCacheEntry[] }
 type Options = {
   isAllowed: (path: string) => Promise<boolean>
   userData: string
@@ -34,10 +36,13 @@ function validNote(value: unknown): value is Note {
     ['source', 'zh'].includes(value.quoteLang as string) &&
     ['open', 'outdated', 'orphaned', 'resolved'].includes(value.status as string) &&
     (value.orphanReason === undefined || typeof value.orphanReason === 'string') &&
-    (value.quoteAnchor === undefined || validQuoteAnchor(value.quoteAnchor))
+    (value.quoteAnchor === undefined || validQuoteAnchor(value.quoteAnchor)) &&
+    (value.quoteRange === undefined || validNoteRange(value.quoteRange))
 }
 function validWord(value: unknown): value is LearnedWord {
   if (!object(value) || !strings(value, ['id', 'word', 'key', 'sentence', 'meaning', 'createdAt']) || !value.id || !nullableString(value.blockId)) return false
+  if (value.blockKey !== undefined && !nullableString(value.blockKey)) return false
+  if (value.pronunciations !== undefined && (!Array.isArray(value.pronunciations) || value.pronunciations.length > 8 || !value.pronunciations.every(item => object(item) && typeof item.ipa === 'string' && item.ipa.length <= 120 && !/[<>{}]/.test(item.ipa) && (item.accent === undefined || item.accent === 'uk' || item.accent === 'us')))) return false
   const e = value.explanation
   return e === undefined || object(e) && strings(e, ['lemma', 'partOfSpeech', 'meaning']) &&
     ['formNote', 'usage', 'memoryHint', 'confusion'].every((key) => e[key] === undefined || typeof e[key] === 'string') &&
@@ -50,7 +55,10 @@ function parse(raw: string): unknown { try { return JSON.parse(raw) } catch { re
 function snapshot(raw: string | null, source: string): Snapshot | null {
   if (raw === null) return null
   const value = parse(raw)
-  return validData(value) && 'version' in value && value.version === 2 && 'document' in value && value.document === basename(source) ? value as Snapshot : null
+  if (!validData(value) || !('version' in value) || value.version !== 2 || !('document' in value) || value.document !== basename(source)) return null
+  // Cache entries are optional and disposable; malformed cache must never hide valid review work.
+  const wordExplanations = Array.isArray(value.wordExplanations) ? value.wordExplanations.filter(validWordCacheEntry).slice(0, 200) : []
+  return { ...value, ...(wordExplanations.length ? { wordExplanations } : { wordExplanations: undefined }) } as Snapshot
 }
 function legacyArray<T>(raw: string | null, key: string, valid: (item: unknown) => item is T): T[] | null {
   if (raw === null) return []
@@ -202,7 +210,8 @@ export function createReviewStore(options: Options) {
   }
   async function write(source: string, data: Data) {
     if (!validData(data)) throw new Error('REVIEW_INVALID_DATA')
-    const value: Snapshot = { version: 2, document: basename(source), notes: data.notes, words: data.words }
+    const cached = data.wordExplanations?.filter(validWordCacheEntry).slice(0, 200)
+    const value: Snapshot = { version: 2, document: basename(source), notes: data.notes, words: data.words, ...(cached?.length ? { wordExplanations: cached } : {}) }
     const content = JSON.stringify(value, null, 2)
     // Preflight backup destinations before committing the primary document.
     await checkBackup(backup(source))
@@ -338,15 +347,43 @@ export function createReviewStore(options: Options) {
       changes.forEach(change => maps[change.side].set(change.blockKey, change.blockId))
       const notes = value.notes.map(note => {
         const id = note.blockKey ? maps[note.quoteLang].get(note.blockKey) : undefined
-        return id ? { ...note, blockId: note.blockId ?? id, blockKey: `id:${id}` } : note
+        const quoteRange = note.quoteRange?.map(anchor => {
+          const next = maps[note.quoteLang].get(anchor.blockKey)
+          return next ? { ...anchor, blockId: anchor.blockId ?? next, blockKey: `id:${next}` } : anchor
+        })
+        return { ...note, ...(id ? { blockId: note.blockId ?? id, blockKey: `id:${id}` } : {}), ...(quoteRange ? { quoteRange } : {}) }
       })
-      return { path: file, before, after: JSON.stringify({ ...value, notes }, null, 2) }
+      const remapSource = <T extends { blockKey?: string | null; blockId?: string | null }>(item: T): T => {
+        const id = item.blockKey ? maps.source.get(item.blockKey) : undefined
+        return id ? { ...item, blockId: item.blockId ?? id, blockKey: `id:${id}` } : item
+      }
+      const words = value.words.map(remapSource)
+      const wordExplanations = value.wordExplanations?.map(remapSource)
+      return { path: file, before, after: JSON.stringify({ ...value, notes, words, ...(wordExplanations ? { wordExplanations } : {}) }, null, 2) }
     }),
     saveNote: (path: string, note: Note) => mutate(path, (data) => ({ ...data, notes: [...data.notes.filter((n) => n.id !== note.id), note] })),
     editNote: (path: string, id: string, comment: string) => mutate(path, (data) => ({ ...data, notes: editNoteComment(data.notes, id, comment) })),
     setNoteStatus: (path: string, id: string, status: Note['status']) => mutate(path, (data) => ({ ...data, notes: data.notes.map((n) => n.id === id ? { ...n, status, orphanReason: undefined } : n) })),
     deleteNote: (path: string, id: string) => mutate(path, (data) => ({ ...data, notes: data.notes.filter((n) => n.id !== id) })),
-    saveWord: async (path: string, word: LearnedWord) => (await mutate(path, (data) => ({ ...data, words: [word, ...data.words.filter((w) => w.key !== word.key)] }))).words,
+    readWordExplanation: (path: string, key: string) => transaction(path, async source => {
+      if (!/^[a-f0-9]{64}$/.test(key)) return null
+      const current = await read(source)
+      return current.wordExplanations?.find(entry => entry.key === key)?.explanation ?? null
+    }),
+    saveWordExplanation: async (path: string, entry: WordExplanationCacheEntry) => {
+      if (!validWordCacheEntry(entry)) throw new Error('REVIEW_INVALID_DATA')
+      await mutate(path, data => ({ ...data, wordExplanations: [entry, ...(data.wordExplanations ?? []).filter(item => item.key !== entry.key)].slice(0, 200),
+        words: data.words.map(word => word.word === entry.word && word.sentence === entry.sentence && (entry.detail || !word.explanation) ? { ...word, explanation: entry.explanation, meaning: entry.explanation.meaning, blockKey: entry.blockKey ?? word.blockKey } : word) }))
+    },
+    saveWord: async (path: string, word: LearnedWord) => (await mutate(path, data => {
+      const previous = data.words.find(item => item.key === word.key)
+      const hasDetail = (value: LearnedWord['explanation']) => !!(value?.usage || value?.example || value?.memoryHint)
+      const keepDetail = previous?.sentence === word.sentence && previous.word === word.word && hasDetail(previous.explanation) && !hasDetail(word.explanation)
+      const next = { ...word,
+        ...(previous?.word === word.word && !word.pronunciations ? { pronunciations: previous.pronunciations } : {}),
+        ...(keepDetail ? { explanation: previous.explanation, meaning: previous.meaning } : {}) }
+      return { ...data, words: [next, ...data.words.filter(item => item.key !== word.key)] }
+    })).words,
     deleteWord: async (path: string, id: string) => (await mutate(path, (data) => ({ ...data, words: data.words.filter((w) => w.id !== id) }))).words,
     restore: (path: string) => transaction(path, async (source): Promise<Loaded> => {
       const raw = await readReviewFile(source, primary(source), isAllowed)

@@ -6,6 +6,7 @@ import { useSpacePresence } from './space-motion'
 import './spaces.css'
 
 export function spaceError(error: unknown, ui: UiLang): string {
+  if (String(error).includes('SPACE_PARAGRAPH_EDITING')) return ui === 'zh' ? '先保存或结束当前段落微调，再切换空间。' : 'Save or finish the paragraph edit before switching spaces.'
   const code = error instanceof Error ? error.message : String(error)
   const zh = ui === 'zh'
   if (/DRAFT_UNSAVED/i.test(code)) return zh ? '批注草稿尚未安全保存，请先复制或保存草稿。' : 'Note drafts could not be saved. Copy or save them before switching spaces.'

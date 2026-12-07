@@ -18,8 +18,11 @@ import { assertReviewSource } from './review-files'
 import { isPathInsideRoot } from './allowed-path'
 import { createFileActionService, presentFileMenu, revealTarget } from './file-menu'
 import { createWordHelpService } from './word-help'
+import { validWordHelpContext, type WordHelpContext } from '../shared/word-cache'
 import { createAIService, requestChat } from './ai-service'
 import { createAlignmentLocker } from './alignment-lock'
+import { createDocumentEditor } from './document-edit'
+import type { DocumentRevertInput, ParagraphEditInput, ParagraphEditSave } from '../shared/document-edit'
 import type { AlignmentLockPreview } from '../shared/alignment-lock'
 import type { TranslationUpdateInput } from '../shared/translation-update'
 import { createDocumentTranslator, translationPath, resolveSourcePath } from './document-translation'
@@ -44,6 +47,7 @@ import {
   type SpeechEvent
 } from '../shared/types'
 
+import { preferencePatch, spacePreferencePatch, type GlobalPreferences } from '../shared/preferences'
 import type { SpaceSummary } from '../shared/spaces'
 import { remapSpaceSettings, readReaderSettings, type ReaderSettings } from './space-settings'
 import { readSpacePreview } from './space-preview'
@@ -79,6 +83,7 @@ export type ReaderSessionOptions = {
   assetScope?: string
   settingsFile: string
   defaultPrefs?: Partial<Preferences>
+  globalPreferences?: { load: (seed: Preferences) => Promise<GlobalPreferences>; update: (patch: Partial<Preferences>) => Promise<GlobalPreferences> }
   ai: () => ReturnType<typeof createAIService> | undefined
   ensureAI: (settings: ReaderSettings) => Promise<boolean>
   spaces: () => SpaceSummary[]
@@ -92,6 +97,9 @@ export type ReaderSessionOptions = {
 export const READER_CHANNELS = ['doc:open',
   'changes:get',
   'changes:acknowledge',
+  'changes:revert',
+  'paragraph:open-edit',
+  'paragraph:save-edit',
   'library:manage',
   'doc:close',
   'prefs:set',
@@ -144,6 +152,7 @@ export function createReaderSession(options: ReaderSessionOptions) {
   let libraryChangeRevision = 0
   let latestLibraryChange: LibraryChange | undefined
   const activeTranslations = new Set<string>()
+  let activeDocumentWrites = 0
   let fileActionRevision = 0
   let fileMenuRequest = 0
   let cancelFileMenu: (() => void) | null = null
@@ -206,13 +215,14 @@ export function createReaderSession(options: ReaderSessionOptions) {
   const libraryManager = createLibraryManager({
     userData: app.getPath('userData'),
     listEntries: listLibrary,
-    isBusy: () => activeTranslations.size > 0 || !!options.isTaskActive?.()
+    isBusy: () => activeTranslations.size > 0 || activeDocumentWrites > 0 || !!options.isTaskActive?.()
   })
   const documentChanges = createDocumentChangeStore()
   let libraryApplyTail: Promise<unknown> = Promise.resolve()
 
   async function initialize() {
     settings = await readReaderSettings(options.settingsFile, options.root, DEFAULT_PREFS, options.defaultPrefs)
+    if (options.globalPreferences) settings.prefs = { ...settings.prefs, ...await options.globalPreferences.load(settings.prefs) }
     const aiReady = await options.ensureAI(settings)
     const ai = options.ai()
     if (aiReady && ai) {
@@ -270,6 +280,42 @@ export function createReaderSession(options: ReaderSessionOptions) {
     }
     return result
   }))
+  const paragraphEdits = new Map<string, { path: string; root: string; blockKey: string; editor: ReturnType<typeof createDocumentEditor> }>()
+  const documentEditor = (root: string) => createDocumentEditor({ root, isAllowed, translationFor: path => translator.getTargetPath(path) })
+  async function withDocumentWrite<T>(operation: () => Promise<T>): Promise<T> {
+    if (options.isTaskActive?.() || activeTranslations.size || activeDocumentWrites) throw new Error('ERR_CODEX_BUSY')
+    activeDocumentWrites++
+    try { return await operation() } finally { activeDocumentWrites-- }
+  }
+  handleReady('paragraph:open-edit', (_event, path: string, input: ParagraphEditInput, documentId?: string) => libraryManager.exclusive(async () => {
+    if (options.isTaskActive?.() || activeTranslations.size) throw new Error('ERR_CODEX_BUSY')
+    await assertLibraryDocument(settings.root, library, path, documentId)
+    const root = settings.root ?? dirname(path), editor = documentEditor(root)
+    const snapshot = await editor.open(path, input)
+    if (paragraphEdits.size >= 24) paragraphEdits.delete(paragraphEdits.keys().next().value!)
+    paragraphEdits.set(snapshot.id, { path, root, blockKey: input.blockKey, editor })
+    return snapshot
+  }))
+  handleReady('paragraph:save-edit', (_event, path: string, input: ParagraphEditSave, documentId?: string) => libraryManager.exclusive(() => withDocumentWrite(async () => {
+    await assertLibraryDocument(settings.root, library, path, documentId)
+    const plan = input && paragraphEdits.get(input.id)
+    if (!plan || plan.path !== path || plan.root !== (settings.root ?? dirname(path))) throw new Error('ERR_DOCUMENT_EDIT_EXPIRED')
+    const result = await plan.editor.save(input.id, input.markdown)
+    if (result.sourceIdentity) library = library.map(entry => entry.path === path ? { ...entry, fileIdentity: result.sourceIdentity } : entry)
+    paragraphEdits.delete(input.id)
+    if (settings.scroll[path] === plan.blockKey && result.blockKey) { settings.scroll[path] = result.blockKey; scheduleSave() }
+    scheduleLibrary(); if (openPath === path) await onFile(result.side === 'zh' ? await translator.getTargetPath(path) : path)
+    return result
+  })))
+  handleReady('changes:revert', (_event, path: string, input: DocumentRevertInput, documentId?: string) => libraryManager.exclusive(() => withDocumentWrite(async () => {
+    const { root, entry } = await changeTarget(path, documentId)
+    const state = await documentChanges.inspect(root, entry)
+    if (!input || input.revision !== state.revision || input.baselineAt !== state.baselineAt) throw new Error('ERR_DOCUMENT_CHANGED')
+    const result = await documentEditor(root).revert(path, state, input.changeId)
+    if (result.sourceIdentity) library = library.map(entry => entry.path === path ? { ...entry, fileIdentity: result.sourceIdentity } : entry)
+    scheduleLibrary(); if (openPath === path) await onFile(result.side === 'zh' ? await translator.getTargetPath(path) : path)
+    return result
+  })))
   handleReady('library:manage', async (event, command: LibraryCommand) => {
     if (event.sender !== window?.webContents || event.senderFrame !== window.webContents.mainFrame || !settings.root) throw new Error('ERR_NOT_IN_FOLDER')
     if (managingLibrary) throw new Error('LIBRARY_BUSY')
@@ -295,9 +341,11 @@ export function createReaderSession(options: ReaderSessionOptions) {
     scheduleSave()
   })
 
-  handleReady('prefs:set', (_event, prefs: Partial<Preferences>) => {
+  handleReady('prefs:set', async (_event, input: Partial<Preferences>) => {
+    const prefs = preferencePatch(input)
+    const global = options.globalPreferences ? await options.globalPreferences.update(prefs) : {}
     const uiChanged = prefs.ui != null && prefs.ui !== settings.prefs.ui
-    settings.prefs = { ...settings.prefs, ...prefs }
+    settings.prefs = { ...settings.prefs, ...prefs, ...global }
     if (uiChanged) options.onPreferencesChange()
     scheduleSave()
     return settings.prefs
@@ -353,13 +401,12 @@ export function createReaderSession(options: ReaderSessionOptions) {
       options.onSummaryChange()
     }
   })
-  handleReady('translation:apply', async (_event, path: string, id: string, documentId?: string) => libraryManager.exclusive(async () => {
-    if (options.isTaskActive?.()) throw new Error('ERR_CODEX_BUSY')
+  handleReady('translation:apply', async (_event, path: string, id: string, documentId?: string) => libraryManager.exclusive(() => withDocumentWrite(async () => {
     await assertLibraryDocument(settings.root, library, path, documentId)
     const result = await translator.applyPreview(path, id)
     scheduleLibrary(); if (openPath === path) await onFile(result.targetPath)
     return result
-  }))
+  })))
   handleReady('alignment:preview', async (_event, path: string, documentId?: string) => libraryManager.exclusive(async () => {
     if (options.isTaskActive?.() || activeTranslations.size) throw new Error('ERR_CODEX_BUSY')
     await assertLibraryDocument(settings.root, library, path, documentId)
@@ -372,13 +419,13 @@ export function createReaderSession(options: ReaderSessionOptions) {
     if (alignmentPlans.size > 12) alignmentPlans.delete(alignmentPlans.keys().next().value!)
     return preview
   }))
-  handleReady('alignment:apply', async (_event, path: string, id: string, documentId?: string) => libraryManager.exclusive(async () => {
-    if (options.isTaskActive?.() || activeTranslations.size) throw new Error('ERR_CODEX_BUSY')
+  handleReady('alignment:apply', async (_event, path: string, id: string, documentId?: string) => libraryManager.exclusive(() => withDocumentWrite(async () => {
     await assertLibraryDocument(settings.root, library, path, documentId)
     const plan = alignmentPlans.get(id)
     if (!plan || plan.source !== path || plan.root !== (settings.root ?? dirname(path)) || await translator.getTargetPath(path) !== plan.target) throw new Error('ERR_REVISION_STALE')
     const reviewUpdate = await reviews.prepareBlockRemap(path, plan.changes)
     const result = await plan.locker.apply(id, undefined, [reviewUpdate])
+    if (result.sourceIdentity) library = library.map(entry => entry.path === path ? { ...entry, fileIdentity: result.sourceIdentity } : entry)
     const position = plan.changes.find(change => change.blockKey === settings.scroll[path])
     if (position) {
       settings.scroll[path] = `id:${position.blockId}`
@@ -388,7 +435,7 @@ export function createReaderSession(options: ReaderSessionOptions) {
     }
     alignmentPlans.delete(id); scheduleLibrary(); if (openPath === path) await onFile(path)
     return result
-  }))
+  })))
   handleReady('translation:info', (_event, filePath: string) => translator.inspect(filePath))
   handleReady('translation:start', async (_event, filePath: string, documentId?: string) => libraryManager.exclusive(async () => {
     if (options.isTaskActive?.()) throw new Error('ERR_CODEX_BUSY')
@@ -546,10 +593,23 @@ export function createReaderSession(options: ReaderSessionOptions) {
     speech?.postMessage({ type: 'cancel' })
   })
 
-  const wordHelp = createWordHelpService()
+  const wordHelp = createWordHelpService({ persistentCache: {
+    read: (context, key) => libraryManager.exclusive(async () => {
+      await assertLibraryDocument(settings.root, library, context.sourcePath, context.documentId)
+      return reviews.readWordExplanation(context.sourcePath, key)
+    }),
+    write: (context, entry) => libraryManager.exclusive(async () => {
+      await assertLibraryDocument(settings.root, library, context.sourcePath, context.documentId)
+      await reviews.saveWordExplanation(context.sourcePath, entry)
+    })
+  } })
   handleReady('word:dictionary', (_event, word: string) => wordHelp.lookupDictionary(word))
-  handleReady('word:explain', (_event, word: string, sentence: string, detail: boolean) => {
-    return wordHelp.explainWord(word, sentence, detail, options.ai()!.credentials())
+  handleReady('word:explain', async (_event, word: string, sentence: string, detail: boolean, context?: WordHelpContext) => {
+    if (context !== undefined) {
+      if (!validWordHelpContext(context)) throw new Error('ERR_BAD_EXPLANATION')
+      await libraryManager.exclusive(() => assertLibraryDocument(settings.root, library, context.sourcePath, context.documentId))
+    }
+    return wordHelp.explainWord(word, sentence, detail, options.ai()!.credentials(), context)
   })
 
   handleReady('gloss', async (_event, word: string, sentence: string, detail: boolean, learn = false) => {
@@ -927,7 +987,7 @@ export function createReaderSession(options: ReaderSessionOptions) {
 
   async function writeSettings() {
     settingsWriter ??= createSettingsWriter(options.settingsFile)
-    return settingsWriter.write(settings)
+    return settingsWriter.write(options.globalPreferences ? { ...settings, prefs: spacePreferencePatch(settings.prefs) } : settings)
   }
 
   function send(channel: string, payload: unknown) {
@@ -965,8 +1025,13 @@ export function createReaderSession(options: ReaderSessionOptions) {
     revisionTranslation: async (path: string) => await translator.getTargetPath(path),
     refresh: async () => { if (settings.root && !disposed && !relocating && !managingLibrary && !activeTranslations.size) { await watchRoot(settings.root); await refreshPreview() } },
     openDocument: (path: string) => libraryManager.exclusive(() => openDocument(path)),
-    busy: () => managingLibrary || activeTranslations.size > 0 || !!options.isTaskActive?.(),
+    busy: () => managingLibrary || activeTranslations.size > 0 || activeDocumentWrites > 0 || !!options.isTaskActive?.(),
     stopSpeech: releaseSpeech,
+    applyGlobalPreferences: (prefs: GlobalPreferences) => {
+      if (!settings) return
+      settings.prefs = { ...settings.prefs, ...prefs }
+      send('state:changed', { state: publicState(), openPath: openPath || null })
+    },
     setModel: (model: string) => { if (settings) { settings.prefs.model = model; scheduleSave() } },
     summary: () => {
       // Missing historical entries remain recoverable in the library manifest;

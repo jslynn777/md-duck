@@ -1,6 +1,6 @@
 import { useEffect, useRef } from 'react'
 import { Copy, X } from 'lucide-react'
-import type { Lang } from '@shared/types'
+import type { Lang, NoteRangeAnchor } from '@shared/types'
 import type { QuoteAnchor } from '@shared/quote-anchor'
 import { useT } from './i18n'
 import { useReadingLanguage } from './reading-languages'
@@ -14,6 +14,7 @@ export type NoteEditorTarget = {
   blockId: string | null
   blockKey: string | null
   quoteAnchor?: QuoteAnchor
+  quoteRange?: NoteRangeAnchor[]
   noteId?: string
   originalComment: string
   unavailable: boolean

@@ -15,7 +15,7 @@ export type DocumentSnapshot = {
 }
 export type DocumentTransactionInput = {
   sourcePath: string
-  files: Array<{ snapshot: DocumentSnapshot; after: string }>
+  files: Array<{ snapshot: DocumentSnapshot; after: string | null }>
   metadata?: Array<{ path: string; after: string | null; snapshot?: DocumentSnapshot }>
   checks?: DocumentSnapshot[]
 }
@@ -179,11 +179,11 @@ export function createDocumentTransaction(options: DocumentTransactionOptions) {
     if (!await loadJournal(source)) return
     await locked(source, async () => { const pending = await loadJournal(source); if (pending) await rollback(pending) })
   }
-  async function commit(input: DocumentTransactionInput, signal?: AbortSignal): Promise<{ changedFiles: string[] }> {
+  async function commit(input: DocumentTransactionInput, signal?: AbortSignal): Promise<{ changedFiles: string[]; identities: Record<string, string> }> {
     cancelled(signal)
     const sourcePath = await canonical(input.sourcePath)
     if (!input.files.length || input.files.length + (input.metadata?.length ?? 0) > 12 || !input.files.some(file => file.snapshot.path === sourcePath) ||
-      input.files.some(file => file.snapshot.kind !== 'markdown' || typeof file.after !== 'string' || Buffer.byteLength(file.after) > MAX_FILE)) fail('ERR_DOCUMENT_INPUT')
+      input.files.some(file => file.snapshot.kind !== 'markdown' || file.after === null && file.snapshot.path === sourcePath || file.after !== null && (typeof file.after !== 'string' || Buffer.byteLength(file.after) > MAX_FILE))) fail('ERR_DOCUMENT_INPUT')
     return locked(sourcePath, async () => {
       cancelled(signal)
       const pending = await loadJournal(sourcePath)
@@ -201,7 +201,11 @@ export function createDocumentTransaction(options: DocumentTransactionOptions) {
       }
       if (new Set(writes.map(write => write.snapshot.path)).size !== writes.length) fail('ERR_DOCUMENT_INPUT')
       const changed = writes.filter(write => write.snapshot.text !== write.after)
-      if (!changed.length) return { changedFiles: [] }
+      const identities: Record<string, string> = {}
+      if (!changed.length) {
+        for (const { snapshot } of writes) if (snapshot.kind === 'markdown' && snapshot.identity) identities[snapshot.path] = snapshot.identity
+        return { changedFiles: [], identities }
+      }
       const journal: Journal = { version: 1, sourcePath, writes: changed }
       const encoded = JSON.stringify(journal)
       if (Buffer.byteLength(encoded) > MAX_JOURNAL) fail('ERR_DOCUMENT_TOO_LARGE')
@@ -216,8 +220,15 @@ export function createDocumentTransaction(options: DocumentTransactionOptions) {
           await write(sourcePath, item.snapshot.path, item.after, item.snapshot.mode, item.snapshot.kind, item.snapshot)
         }
         cancelled(signal)
-        for (const item of changed) if ((await snapshot(item.snapshot.path, item.snapshot.kind, sourcePath, true)).text !== item.after) fail('ERR_DOCUMENT_CONFLICT')
-        for (const item of writes) if (item.snapshot.text === item.after) await validate(item.snapshot, sourcePath)
+        for (const item of changed) {
+          const current = await snapshot(item.snapshot.path, item.snapshot.kind, sourcePath, true)
+          if (current.text !== item.after) fail('ERR_DOCUMENT_CONFLICT')
+          if (current.kind === 'markdown' && current.identity) identities[current.path] = current.identity
+        }
+        for (const item of writes) if (item.snapshot.text === item.after) {
+          const current = await validate(item.snapshot, sourcePath)
+          if (current.kind === 'markdown' && current.identity) identities[current.path] = current.identity
+        }
         for (const before of input.checks ?? []) await validate(before, sourcePath)
         await assertReviewPath(sourcePath, journalPath(sourcePath), allowed)
         await fs.unlink(journalPath(sourcePath))
@@ -225,7 +236,7 @@ export function createDocumentTransaction(options: DocumentTransactionOptions) {
         try { await rollback(journal) } catch { return fail('ERR_DOCUMENT_RECOVERY_REQUIRED') }
         throw error
       }
-      return { changedFiles: changed.filter(write => write.snapshot.kind === 'markdown').map(write => write.snapshot.path) }
+      return { changedFiles: changed.filter(write => write.snapshot.kind === 'markdown').map(write => write.snapshot.path), identities }
     })
   }
   return { read, readMetadata, recover, commit }

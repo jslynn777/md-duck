@@ -7,6 +7,7 @@ type SpeechActions = {
   replay: (text: string) => void
   toggle: () => void
   stop: () => void
+  setRate: (rate:number) => void
 }
 
 function toWav(samples: Float32Array, sampleRate: number) {
@@ -35,9 +36,11 @@ function toWav(samples: Float32Array, sampleRate: number) {
   return new Blob([buffer], { type: 'audio/wav' })
 }
 
-export function useSpeech(onNote: (message: string) => void) {
+export function useSpeech(onNote: (message: string) => void, onFinished?: (key: string) => void) {
   const [playing, setPlaying] = useState<SpeechPlaying>(null)
   const actionsRef = useRef<SpeechActions | null>(null)
+  const onFinishedRef = useRef(onFinished)
+  onFinishedRef.current = onFinished
   const onNoteRef = useRef(onNote)
   onNoteRef.current = onNote
 
@@ -82,10 +85,12 @@ export function useSpeech(onNote: (message: string) => void) {
     }
 
     function finishIfEmpty() {
-      if (!generating && !queue.length && !active) {
+      if (!generating && !queue.length && !active && !current?.paused) {
+        const finished = current?.key
         id = ''
         update(null)
         onNoteRef.current('')
+        if (finished) onFinishedRef.current?.(finished)
       }
     }
 
@@ -157,6 +162,7 @@ export function useSpeech(onNote: (message: string) => void) {
         speak(key, text, playbackRate)
       },
       toggle,
+      setRate: rate => { playbackRate = Math.max(.25, Math.min(4,rate)); audio.playbackRate = playbackRate },
       stop
     }
 
@@ -204,6 +210,7 @@ export function useSpeech(onNote: (message: string) => void) {
     speak: (...args) => actionsRef.current?.speak(...args),
     replay: (text) => actionsRef.current?.replay(text),
     toggle: () => actionsRef.current?.toggle(),
+    setRate: rate => actionsRef.current?.setRate(rate),
     stop: () => actionsRef.current?.stop()
   }), [])
 

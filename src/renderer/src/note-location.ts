@@ -1,4 +1,4 @@
-import type { Block, Lang, ReadMode } from '@shared/types'
+import type { Block, Lang, NoteRangeAnchor, ReadMode } from '@shared/types'
 import { normalizeQuoteText, quoteAnchorScore, resolveQuoteRange, type QuoteAnchor } from '../../shared/quote-anchor'
 
 export type NoteLocationTarget = {
@@ -7,6 +7,7 @@ export type NoteLocationTarget = {
   quote: string
   quoteLang: Lang
   quoteAnchor?: QuoteAnchor
+  quoteRange?: NoteRangeAnchor[]
 }
 
 export type NoteLocation = {
@@ -23,7 +24,7 @@ export function resolveNoteBlock(
   const blocks = target.quoteLang === 'zh' ? zh : source
   if (blocks === null) return { block: null, reason: 'translation-missing', quoteFound: false }
 
-  const quote = normalizeQuoteText(target.quote)
+  const quote = normalizeQuoteText(target.quoteRange?.[0]?.quote ?? target.quote)
   const hasQuote = (block: Block) => quote.length > 0 && normalizeQuoteText(block.text).includes(quote)
   const found = (block: Block): NoteLocation => ({ block, reason: null, quoteFound: hasQuote(block) })
   const missing: NoteLocation = { block: null, reason: 'block-missing', quoteFound: false }

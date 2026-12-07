@@ -2,8 +2,10 @@ import { describe, expect, it, vi } from 'vitest'
 import { createElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { parseDocument } from '../../shared/markdown'
+import { proseRevisionFor } from '../../shared/prose-revision'
+import { compareDocumentChanges } from '../../shared/document-changes'
 import { makeQuoteAnchor } from '../../shared/quote-anchor'
-import { AssetScope, BlockView, findRange, quoteSelectionForRange } from './blocks'
+import { AssetScope, BlockView, findRange, paintNoteHighlights, quoteSelectionForRange } from './blocks'
 
 vi.mock('@shared/words', async () => import('../../shared/words'))
 vi.mock('@shared/quote-anchor', async () => import('../../shared/quote-anchor'))
@@ -201,5 +203,78 @@ describe('note DOM ranges', () => {
     const listHost = element('div', [element('span', [text('•')], ['data-note-ignore']), element('p', [item], ['data-note-part'])])
     expect(findRange(asElement(listHost), 'A nested item.')?.startContainer).toBe(item)
     expect(findRange(asElement(listHost), '•')).toBeNull()
+  })
+})
+
+
+describe('multi-paragraph highlight painting', () => {
+  it('paints every anchored fragment as one active note and removes both registries on cleanup', () => {
+    const first = element('span', [text('First paragraph.')]), second = element('span', [text('Second paragraph.')])
+    const registry = new Map<string, { ranges: unknown[] }>()
+    class Highlight { constructor(...publicRanges: unknown[]) { this.ranges = publicRanges } ranges: unknown[] }
+    vi.stubGlobal('CSS', { escape: (value: string) => value, highlights: registry })
+    vi.stubGlobal('window', { Highlight })
+    const root = { querySelector: (selector: string) => selector.includes('id:first') ? first : second } as unknown as HTMLElement
+    try {
+      const cleanup = paintNoteHighlights(root, [{ id: 'range', blockId: 'first', blockKey: 'id:first', quote: 'First\n\nSecond', quoteLang: 'source', status: 'open', comment: 'Review both', createdAt: '', quoteRange: [
+        { blockId: 'first', blockKey: 'id:first', quote: 'First' }, { blockId: 'second', blockKey: 'id:second', quote: 'Second' }
+      ] }], 'range')
+      expect(registry.get('md-note-active')?.ranges).toHaveLength(2)
+      expect(registry.get('md-note')?.ranges).toHaveLength(0)
+      cleanup()
+      expect(registry.size).toBe(0)
+    } finally { vi.unstubAllGlobals() }
+  })
+})
+
+
+describe('inline revision rendering', () => {
+  function revised(before: string, after: string) {
+    const block = parseDocument(after, '').blocks[0]
+    const change = compareDocumentChanges({ sourceText: before, zhText: null }, { sourceText: after, zhText: null })[0]
+    return renderToStaticMarkup(createElement(BlockView, {
+      block, revision: proseRevisionFor(block, change) ?? undefined, dir: '/library', version: 0,
+      lang: 'source', notes: [], flash: false, speaking: false, paused: false,
+      onImage: () => undefined, onAnnotate: () => undefined, onTranslate: () => undefined, onEdit: () => undefined
+    }))
+  }
+
+  it('keeps emphasis, links, code and tools while replacing the normal paragraph text', () => {
+    const html = revised('A **red** [ribbon](https://example.com) with `1mm` edge.', 'A **blue** [ribbon](https://example.com) with `2mm` edge.')
+    expect(html).toContain('<strong>')
+    expect(html).toContain('href="https://example.com"')
+    expect(html).toContain('<code>')
+    expect(html).toContain('class="revision-delete"')
+    expect(html).toContain('data-note-ignore="true" aria-hidden="true"')
+    expect(html).toContain('class="revision-insert"')
+    expect(html).toContain('Edit paragraph')
+    expect(html.match(/blue/g)).toHaveLength(1)
+    expect(html).not.toContain('**')
+    expect(html).not.toContain('[ribbon]')
+  })
+
+  it('keeps nested list and quoted paragraph layout during revisions', () => {
+    const list = revised('- First\n  - Old child\n\n  Last paragraph.', '- First\n  - New child\n\n  Last paragraph.')
+    expect(list).toContain('md-list-item')
+    expect(list).toContain('data-note-part="true"')
+    expect(list).toContain('revision-delete')
+    expect(list.match(/New/g)).toHaveLength(1)
+    const quote = revised('> Old quote.\n>\n> Second paragraph.', '> New quote.\n>\n> Second paragraph.')
+    expect(quote).toContain('class="blk quote"')
+    expect(quote.match(/Second paragraph/g)).toHaveLength(1)
+  })
+
+  it('keeps current text selectable and note anchors correct across removed history', () => {
+    const a = text('A '), old = text('red'), blue = text('blue'), tail = text(' ribbon.')
+    const host = element('span', [a, element('del', [old], ['data-note-ignore']), element('ins', [blue]), tail], ['data-note-text'])
+    const block = parseDocument('A blue ribbon.', '').blocks[0]
+    const selection = new TestRange(host)
+    selection.setStart(a, 0); selection.setEnd(tail, tail.data.length)
+    expect(quoteSelectionForRange(block, asElement(host), selection as unknown as Range)).toMatchObject({ quote: 'A blue ribbon.', quoteAnchor: { start: 0, end: 14 } })
+    expect(findRange(asElement(host), 'red')).toBeNull()
+    const located = findRange(asElement(host), 'blue')!
+    expect(located.startContainer).toBe(blue)
+    expect(located.startOffset).toBe(0)
+    expect(located.endOffset).toBe(4)
   })
 })

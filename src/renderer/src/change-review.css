@@ -23,6 +23,16 @@
 .change-before { background: color-mix(in srgb, var(--accent) 4%, transparent); }
 .change-after { background: color-mix(in srgb, var(--ink-soft) 4%, transparent); }
 .change-empty { margin: 0; color: var(--ink-soft); font-size: 12px; }
+.revision-delete { color: #ac3e3e; background: color-mix(in srgb, #d45c5c 16%, transparent); text-decoration: line-through; white-space: pre-wrap; }
+.inline-revision { white-space: pre-wrap; overflow-wrap: anywhere; }
+.revision-insert { color: #267048; background: color-mix(in srgb, #48a56b 18%, transparent); text-decoration: none; border-bottom: 1px solid currentColor; white-space: pre-wrap; }
+.change-revert-confirm { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; padding: 8px 24px; font-size: 12px; }
+.change-revert-confirm > span { margin-right: auto; }
 .change-comparison-note { margin: 0; padding: 6px 24px; color: var(--ink-soft); font-size: 10px; }
 .reader [data-current-change="true"] { box-shadow: -3px 0 0 var(--accent); background: color-mix(in srgb, var(--gold) 9%, transparent); }
 @media(max-width: 820px) { .change-review-bar { padding-inline: 16px; gap: 6px; } .change-comparison-tools, .change-comparison-note { padding-inline: 16px; } .change-comparison-content > div { padding-inline: 16px; } .change-review-issue { padding-inline: 16px; } }
+.reader .revision-delete { user-select: none; }
+.reader .revision-insert { border-bottom-width: 1px; }
+.inline-revision-details { margin: 8px 0 18px; color: var(--ink-soft); font: 12px/1.6 var(--sans); }
+.inline-revision-details > summary { cursor: pointer; width: fit-content; }
+.inline-revision-details > pre { margin: 8px 0 0; padding: 12px 16px; border-left: 1px solid var(--line); max-height: 220px; overflow: auto; font: 13px/1.7 var(--sans); white-space: pre-wrap; overflow-wrap: anywhere; }

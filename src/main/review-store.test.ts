@@ -589,3 +589,93 @@ describe('review store path protection', () => {
     expect(await fs.readdir(join(userData, 'review-backups'))).toEqual([`${hash(source)}.json`])
   })
 })
+
+describe('document-local vocabulary explanations', () => {
+  const entry = (key = hash('bank-context')): import('../shared/word-cache').WordExplanationCacheEntry => ({
+    version: 1, key, word: 'bank', sentence: 'We sat on the river bank.', detail: true, provider: 'deepseek', model: 'deepseek-chat',
+    blockId: 'intro', blockKey: 'id:intro', createdAt: '2026-12-07T00:00:00Z',
+    explanation: { lemma: 'bank', partOfSpeech: '名词', meaning: '河岸', usage: 'on the bank 在岸边' }
+  })
+  it('persists details in the document sidecar, merges a matching learned word, and preserves notes and IPA', async () => {
+    const source = await article('words.md')
+    const reviews = store(), cached = entry()
+    const original = word('word', cached.sentence, { pronunciations: [{ ipa: '/bæŋk/', accent: 'uk' }], blockKey: 'id:intro' })
+    await reviews.saveWord(source, original)
+    await reviews.saveNote(source, note('note'))
+    await reviews.saveWordExplanation(source, cached)
+    expect(await store().readWordExplanation(source, cached.key)).toEqual(cached.explanation)
+    const reopened = await store().load(source)
+    expect(reopened.notes).toEqual([note('note')])
+    expect(reopened.words[0]).toMatchObject({ id: 'word', explanation: cached.explanation, meaning: '河岸', pronunciations: original.pronunciations })
+    await reviews.editNote(source, 'note', 'Changed comment')
+    await reviews.saveWord(source, word('second', 'Another sentence.'))
+    expect(await store().readWordExplanation(source, cached.key)).toEqual(cached.explanation)
+    const raw = JSON.parse(await fs.readFile(primary(source), 'utf8'))
+    expect(raw.wordExplanations).toEqual([cached])
+  })
+  it('does not reuse another article cache, or overwrite saved detail with a later basic response', async () => {
+    const source = await article('a.md'), other = await article('b.md'), cached = entry()
+    const reviews = store()
+    await reviews.saveWord(source, word('saved', cached.sentence))
+    await reviews.saveWordExplanation(source, cached)
+    await reviews.saveWordExplanation(source, { ...cached, key: hash('basic'), detail: false, explanation: { lemma: 'bank', partOfSpeech: '名词', meaning: '基础词义' } })
+    expect((await reviews.load(source)).words[0].explanation).toEqual(cached.explanation)
+    await reviews.saveWord(source, word('saved', cached.sentence, { explanation: { lemma: 'bank', partOfSpeech: '名词', meaning: '晚到的基础响应' } }))
+    expect((await reviews.load(source)).words[0].explanation).toEqual(cached.explanation)
+    expect(await reviews.readWordExplanation(other, cached.key)).toBeNull()
+  })
+  it('ignores malformed optional cache while retaining valid legacy review records', async () => {
+    const source = await article('old.md')
+    await store().saveNote(source, note('original'))
+    const raw = JSON.parse(await fs.readFile(primary(source), 'utf8'))
+    raw.wordExplanations = [entry(), { ...entry(hash('invalid')), explanation: { meaning: [] } }]
+    await fs.writeFile(primary(source), JSON.stringify(raw))
+    const loaded = await store().load(source)
+    expect(loaded.reviewIssue).toBeUndefined()
+    expect(loaded.notes).toEqual([note('original')])
+    expect(await store().readWordExplanation(source, hash('invalid'))).toBeNull()
+    await store().editNote(source, 'original', 'Updated')
+    expect(JSON.parse(await fs.readFile(primary(source), 'utf8')).wordExplanations).toEqual([entry()])
+  })
+  it('rejects invalid cache writes and preserves corrupt review files instead of overwriting them', async () => {
+    const source = await article('protected.md')
+    const reviews = store()
+    await reviews.saveNote(source, note('original'))
+    await expect(reviews.saveWordExplanation(source, { ...entry(), key: '../../outside' })).rejects.toThrow('REVIEW_INVALID_DATA')
+    await fs.writeFile(primary(source), '{broken')
+    await expect(reviews.saveWordExplanation(source, entry())).rejects.toThrow('REVIEW_RECOVERY_REQUIRED')
+    expect(await fs.readFile(primary(source), 'utf8')).toBe('{broken')
+  })
+  it('retains explanation caches when restoring the last good review backup', async () => {
+    const source = await article('restore.md'), cached = entry()
+    await store().saveWordExplanation(source, cached)
+    await fs.unlink(primary(source))
+    await store().restore(source)
+    expect(await store().readWordExplanation(source, cached.key)).toEqual(cached.explanation)
+  })
+})
+
+describe('range annotation and vocabulary anchor migration', () => {
+  it('validates cross-paragraph anchors and remaps each fragment and saved vocabulary without changing quotes', async () => {
+    const source = await article('ranges.md', 'First paragraph.\n\nSecond paragraph.')
+    const reviews = store()
+    const ranged = note('range', 'First\n\nSecond', { blockId: null, blockKey: 'auto:first', quoteRange: [
+      { blockId: null, blockKey: 'auto:first', quote: 'First', quoteAnchor: { start: 0, end: 5, prefix: '', suffix: ' paragraph.' } },
+      { blockId: null, blockKey: 'auto:second', quote: 'Second' }
+    ] })
+    await reviews.saveNote(source, ranged)
+    await reviews.saveWord(source, word('first', 'First paragraph.', { blockId: null, blockKey: 'auto:first' }))
+    await expect(reviews.saveNote(source, { ...ranged, quoteRange: [] })).rejects.toThrow('REVIEW_INVALID_DATA')
+    const prepared = await reviews.prepareBlockRemap(source, [
+      { side: 'source', blockKey: 'auto:first', blockId: 'first' },
+      { side: 'source', blockKey: 'auto:second', blockId: 'second' }
+    ])
+    const updated = JSON.parse(prepared.after)
+    expect(updated.notes[0]).toMatchObject({ blockId: 'first', blockKey: 'id:first', quote: ranged.quote, quoteRange: [
+      { blockId: 'first', blockKey: 'id:first', quote: 'First', quoteAnchor: ranged.quoteRange![0].quoteAnchor },
+      { blockId: 'second', blockKey: 'id:second', quote: 'Second' }
+    ] })
+    expect(updated.words[0]).toMatchObject({ blockId: 'first', blockKey: 'id:first' })
+    expect((await reviews.load(source)).notes[0]).toEqual(ranged)
+  })
+})

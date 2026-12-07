@@ -73,3 +73,10 @@ describe('document language labels', () => {
     expect(documentLanguageLabel(tag, 'zh', '译文')).toBe('译文')
   })
 })
+
+it('reuses an already parsed document for language evidence', async () => {
+  const { parseDocumentCached } = await import('../../shared/markdown-cache')
+  const parsed = parseDocumentCached(french)
+  expect(detectDocumentLanguage('article.md', '', parsed)).toBe('fr')
+  expect(detectDocumentLanguage('article.md', french, parsed)).toBe(detectDocumentLanguage('article.md', french))
+})

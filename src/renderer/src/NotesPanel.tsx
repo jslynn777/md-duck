@@ -1,5 +1,6 @@
+import { memoWithStableCallbacks } from './hooks/memoWithStableCallbacks'
 import { useId, useState } from 'react'
-import { Check, ChevronDown, Circle, CircleCheck, Copy, Pencil, RotateCcw, Trash, Unlink, X } from 'lucide-react'
+import { Check, ChevronDown, Circle, CircleCheck, Copy, Pencil, RotateCcw, Trash, Unlink, X, Sparkles } from 'lucide-react'
 import { reasonText, t } from '@shared/i18n'
 import type { Note, UiLang } from '@shared/types'
 import { useT, useUi } from './i18n'
@@ -16,11 +17,12 @@ export type NoteDraftItem = {
   unavailable: boolean
 }
 
-export function NotesPanel({
+export const NotesPanel = memoWithStableCallbacks(function NotesPanel({
   notes,
   activeId,
   onJump,
   onCopy,
+  onGiveToAI,
   onStatus,
   onDelete,
   onClose,
@@ -32,6 +34,7 @@ export function NotesPanel({
   activeId: string | null
   onJump: (note: Note) => void
   onCopy: (list: Note[]) => void
+  onGiveToAI?: (list: Note[]) => void
   onStatus: (id: string, status: Note['status']) => void
   onDelete: (id: string) => void
   onClose: () => void
@@ -61,6 +64,7 @@ export function NotesPanel({
           <X size={16} />
         </button>
       </div>
+      {onGiveToAI && <div className="notes-ai-action"><button className="btn small ghost" disabled={!open.length} onClick={() => onGiveToAI(open)}><Sparkles size={14}/>{ui === 'zh' ? `交给 AI 修改（${open.length} 条未完成）` : `Give to AI (${open.length} open notes)`}</button></div>}
       <div className="notes-scroll">
         {drafts.length > 0 && (
           <section className="note-drafts">
@@ -135,7 +139,7 @@ export function NotesPanel({
       </div>
     </aside>
   )
-}
+})
 
 function badgeLabel(note: Note, lang: UiLang) {
   if (note.status === 'outdated') return t(lang, 'statusReview')

@@ -1,9 +1,8 @@
 import { francAll } from 'franc'
-import remarkParse from 'remark-parse'
-import { unified } from 'unified'
-import type { Nodes } from 'mdast'
+import { parseDocumentCached } from '../../shared/markdown-cache'
+import type { ParsedDoc } from '../../shared/markdown'
+import type { Block, Inline } from '../../shared/types'
 
-const parser = unified().use(remarkParse)
 const names = {
   en: new Intl.DisplayNames('en', { type: 'language', fallback: 'none' }),
   zh: new Intl.DisplayNames('zh', { type: 'language', fallback: 'none' }),
@@ -32,26 +31,29 @@ export function documentLanguageLabel(tag: string | undefined, ui: 'en' | 'zh', 
   return names[ui].of(base) ?? fallback
 }
 
-function visibleText(node: Nodes): string {
-  if (node.type === 'text') return node.value
-  return 'children' in node ? node.children.map(visibleText).join('') : ''
+function visibleText(inlines: Inline[]): string {
+  return inlines.map(inline => inline.type === 'text' ? inline.value : 'children' in inline ? visibleText(inline.children) : '').join('')
 }
 
-function proseSamples(body: string): string[] {
+function proseSamples(parsed: ParsedDoc): string[] {
   const paragraphs: string[] = []
-  function visit(node: Nodes) {
-    if (node.type === 'paragraph' || node.type === 'heading') {
-      const text = visibleText(node)
-        .replace(/(?:https?:\/\/|www\.|mailto:)\S+|\S+@\S+\.\S+/gi, ' ')
-        .replace(/(?:^|\s)(?:[a-z]:[\\/]|\.{0,2}\/|~\/|[^\s/\\]+[\\/])[^\s]+/gi, ' ')
-        .replace(/\b[\w.-]+\.(?:md|html?|js|ts|json|png|jpe?g|svg|webp|pdf)\b/gi, ' ')
-        .replace(/\s+/g, ' ').trim()
-      // Vote on passages separately so a translated paragraph does not drown out
-      // the surrounding prose. Bound individual classifier calls on large blocks.
-      for (const passage of text.match(/.{1,360}(?:\s|$)|.{1,360}/gu) ?? []) paragraphs.push(passage)
-    } else if ('children' in node) node.children.forEach(visit)
+  let sampledCharacters = 0
+  const visit = (blocks: Block[]) => {
+    for (const block of blocks) {
+      if (sampledCharacters >= 32_000) break
+      if (block.kind === 'paragraph' || block.kind === 'heading') {
+        const text = visibleText(block.inlines ?? [])
+          .slice(0, 32_000 - sampledCharacters)
+          .replace(/(?:https?:\/\/|www\.|mailto:)\S+|\S+@\S+\.\S+/gi, ' ')
+          .replace(/(?:^|\s)(?:[a-z]:[\\/]|\.{0,2}\/|~\/|[^\s/\\]+[\\/])[^\s]+/gi, ' ')
+          .replace(/\b[\w.-]+\.(?:md|html?|js|ts|json|png|jpe?g|svg|webp|pdf)\b/gi, ' ')
+          .replace(/\s+/g, ' ').trim()
+        sampledCharacters += text.length
+        for (const passage of text.match(/.{1,360}(?:\s|$)|.{1,360}/gu) ?? []) paragraphs.push(passage)
+      } else if (block.items) visit(block.items)
+    }
   }
-  visit(parser.parse(body.slice(0, 32_000)))
+  visit(parsed.blocks)
   if (paragraphs.length <= 12) return paragraphs
   return Array.from({ length: 12 }, (_, i) => paragraphs[Math.round(i * (paragraphs.length - 1) / 11)])
 }
@@ -81,7 +83,7 @@ function classify(text: string, letters: number): string | undefined {
   return canonicalTag(best[0])
 }
 
-export function detectDocumentLanguage(path: string, markdown: string): string | undefined {
+export function detectDocumentLanguage(path: string, markdown: string, parsed?: ParsedDoc): string | undefined {
   const frontmatter = /^\uFEFF?---[^\S\r\n]*\r?\n([\s\S]*?)\r?\n(?:---|\.\.\.)[^\S\r\n]*(?:\r?\n|$)/.exec(markdown)
   if (frontmatter) {
     const field = /^(?:lang|language):[ \t]*([^\r\n#]+)/im.exec(frontmatter[1])
@@ -100,7 +102,7 @@ export function detectDocumentLanguage(path: string, markdown: string): string |
 
   const evidence = new Map<string, number>()
   let total = 0
-  for (const sample of proseSamples(markdown.slice(frontmatter?.[0].length ?? 0))) {
+  for (const sample of proseSamples(parsed ?? parseDocumentCached(markdown))) {
     const letters = sample.match(/\p{L}/gu)?.length ?? 0
     if (letters < 5) continue
     const language = classify(sample, letters)

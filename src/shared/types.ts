@@ -49,12 +49,15 @@ export type AlignRow = {
   confidence?: number
 }
 
+export type NoteRangeAnchor = { blockId: string | null; blockKey: string; quote: string; quoteAnchor?: QuoteAnchor }
+
 export type Note = {
   id: string
   blockId: string | null
   blockKey: string | null
   quote: string
   quoteLang: Lang
+  quoteRange?: NoteRangeAnchor[]
   quoteAnchor?: QuoteAnchor
   comment: string
   createdAt: string
@@ -81,6 +84,10 @@ export type FileMenuResult = {
 
 export type Preferences = {
   fontSize: number
+  theme?: 'system' | 'paper' | 'sepia' | 'gray' | 'black'
+  fontFamily?: 'serif' | 'sans' | 'kaiti'
+  lineHeight?: number
+  readingWidth?: 'narrow' | 'standard' | 'wide'
   mode: ReadMode
   bilingualLayout?: BilingualLayout
   sidebar: boolean
@@ -174,6 +181,8 @@ export type LearnedWord = {
   blockId: string | null
   createdAt: string
   explanation?: WordExplanation
+  blockKey?: string | null
+  pronunciations?: Array<{ ipa: string; accent?: 'uk' | 'us' }>
 }
 
 export type SpeechEvent =

@@ -2,6 +2,7 @@ import { createHash, randomUUID } from 'node:crypto'
 import { basename, dirname, join, relative, sep } from 'node:path'
 import { parseDocument } from '../shared/markdown'
 import { alignTranslatedBlocks, createTranslationAlignment, isTranslationAlignment } from '../shared/translation-alignment'
+import { remapTranslationBaseline } from '../shared/translation-provenance'
 import type { Block } from '../shared/types'
 import type { TranslationAlignment } from '../shared/translation'
 import type { AlignmentLockPreview, AlignmentLockResult } from '../shared/alignment-lock'
@@ -108,6 +109,9 @@ export function createAlignmentLocker(options: Options) {
       ...sourceInserts.map(item => ({ side: 'source' as const, blockKey: item.blockKey, blockId: item.id })),
       ...targetInserts.map(item => ({ side: 'zh' as const, blockKey: item.blockKey, blockId: item.id }))
     ]
+    let previous: unknown = null
+    try { previous = JSON.parse(metadata.text ?? 'null') } catch { /* Unknown provenance remains unknown. */ }
+    alignment.translationBaseline = remapTranslationBaseline(previous, changes.map(change => ({ side: change.side, beforeKey: change.blockKey, afterKey: `id:${change.blockId}` })))
     const result: AlignmentLockPreview = { id: randomUUID(), sourcePath: source.path, targetPath: target.path, pairsToLock, alreadyLocked, unpaired, conflicts,
       independent: aligned.independent,
       changes,
@@ -132,7 +136,7 @@ export function createAlignmentLocker(options: Options) {
       checks: [plan.association]
     }, signal)
     plans.delete(id)
-    return { changedFiles: result.changedFiles, alignment: plan.alignment }
+    return { changedFiles: result.changedFiles, alignment: plan.alignment, sourceIdentity: result.identities[plan.source.path] }
   }
   return { preview, apply, discard: (id: string) => { plans.delete(id) }, dispose: () => { plans.clear() } }
 }

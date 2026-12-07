@@ -5,6 +5,8 @@ import iconPath from './icon.png?asset'
 import { t } from '../shared/i18n'
 import { DEFAULT_MODEL, type AppState, type Preferences } from '../shared/types'
 import { spaceContextPrompt, spaceOpenUrl, type SpaceRecord, type SpaceSummary, type SpaceTarget } from '../shared/spaces'
+import { globalPreferencePatch } from '../shared/preferences'
+import { createGlobalPreferences } from './global-preferences'
 import { createSpacesStore, spaceRootKey, spaceRootsOverlap } from './spaces-store'
 import { createSpaceAssetRegistry } from './space-assets'
 import { createSpaceLaunchData, parseSpaceLaunchData, parseSpaceOpenUrl, parseSpaceTargetArgs, resolveSpaceArticle } from './space-target'
@@ -41,6 +43,7 @@ function traceSpaceRuntime(event: string, detail?: unknown) {
 traceSpaceRuntime('main-loaded')
 const startupProbe = createStartupProbe(testProfile, process.env.MD_DUCK_STARTUP_CHECK_REPORT, app.getVersion())
 const store = createSpacesStore({ userData })
+const globalPreferences = createGlobalPreferences(join(userData, 'application-preferences.json'))
 const assets = createSpaceAssetRegistry()
 const assetScopes = new Map<string, string>()
 const sessions = new Map<string, Promise<ReaderSession>>()
@@ -217,6 +220,14 @@ async function getSession(id: string | null, inherited = defaults, homeWindow?: 
       assetScope,
       settingsFile: id ? store.settingsPath(id) : join(userData, homeWindow ? `home-settings-${homeWindow}.json` : 'home-settings.json'),
       defaultPrefs: inherited,
+      globalPreferences: { load: globalPreferences.load, update: async patch => {
+        const next = await globalPreferences.update(patch)
+        if (Object.keys(globalPreferencePatch(patch)).length) {
+          for (const current of readySessions.values()) current.applyGlobalPreferences(next)
+          buildMenu()
+        }
+        return next
+      } },
       ai: () => ai,
       ensureAI,
       spaces: summaries,
@@ -629,6 +640,7 @@ app.on('before-quit', event => {
     await Promise.all([...readySessions.values()].map(session => session.flush()))
     if (lastActiveSession && !lastActiveSession.id) await homeDefaultsWriter.write(lastActiveSession.settings())
     await store.flush()
+    await globalPreferences.flush()
   }).then(() => { quitSaved = true; app.quit() }).catch(async error => {
     quitting = false
     const zh = defaults.ui === 'zh'

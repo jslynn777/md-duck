@@ -61,6 +61,7 @@ export function codexActivityCopy(activity: string, ui: UiLang): string {
 type Props = {
   open: boolean
   engine?: SpaceAgentEngine
+  noteRequest?: { id: string; spaceId: string; relativePath: string; prompt: string; noteIds: string[] }
   onEngine?: (engine: SpaceAgentEngine) => void
   onSettings?: () => void
   ui: UiLang
@@ -82,7 +83,7 @@ type Props = {
   onContext: () => void
 }
 
-export function CodexTaskPanel({ open, engine = 'codex', onEngine, onSettings, ui, space, relativePath, snapshot, loading, busy, controlBusy = busy, replyBusy = busy, error, onClose, onRefresh, onStart, onStop, onRespond, onTakeover, onReview, onContext }: Props) {
+export function CodexTaskPanel({ open, engine = 'codex', noteRequest, onEngine, onSettings, ui, space, relativePath, snapshot, loading, busy, controlBusy = busy, replyBusy = busy, error, onClose, onRefresh, onStart, onStop, onRespond, onTakeover, onReview, onContext }: Props) {
   const zh = ui === 'zh'
   const engineName = SPACE_AGENT_LABELS[engine]
   const closeButton = useRef<HTMLButtonElement>(null)
@@ -98,6 +99,13 @@ export function CodexTaskPanel({ open, engine = 'codex', onEngine, onSettings, u
   const activity = task ? codexActivityCopy(task.activity, ui) : ''
   useEffect(() => { if (open) closeButton.current?.focus() }, [open])
   useEffect(() => { setActionError(''); setArticleOnly(true) }, [space.id])
+  const appliedRequest = useRef('')
+  useEffect(() => {
+    if (!noteRequest || noteRequest.spaceId !== space.id || appliedRequest.current === noteRequest.id) return
+    appliedRequest.current = noteRequest.id
+    setDrafts(current => ({ ...current, [space.id]: noteRequest.prompt }))
+    setArticleOnly(true)
+  }, [noteRequest, space.id])
   if (!open) return null
   async function run(action: () => Promise<void>, blocked = busy) {
     if (blocked) return
@@ -135,9 +143,9 @@ export function CodexTaskPanel({ open, engine = 'codex', onEngine, onSettings, u
       </div>}
 
       {scopedSnapshot?.approvals.map(approval => <TaskApproval key={approval.id} approval={approval} ui={ui} busy={replyBusy} onRespond={response => run(() => onRespond(response), replyBusy)} />)}
-      {!active && <form className="codex-task-form" onSubmit={event => { event.preventDefault(); if (!draft.trim() || !available || busy) return; void run(async () => { await onStart({ prompt: draft.trim(), relativePath: engine !== 'codex' || articleOnly ? relativePath : undefined, engine }); setDrafts(current => ({ ...current, [space.id]: '' })) }) }}>
+      {!active && <form className="codex-task-form" onSubmit={event => { event.preventDefault(); if (!draft.trim() || !available || busy) return; void run(async () => { await onStart({ prompt: draft.trim(), relativePath: noteRequest?.spaceId === space.id ? noteRequest.relativePath : engine !== 'codex' || articleOnly ? relativePath : undefined, noteIds: noteRequest?.spaceId === space.id ? noteRequest.noteIds : undefined, engine }); setDrafts(current => ({ ...current, [space.id]: '' })) }) }}>
         <label htmlFor="codex-task-prompt">{zh ? (task ? '接下来想做什么？' : `想让 ${engineName} 做什么？`) : (task ? 'What next?' : `What should ${engineName} do?`)}</label>
-        <textarea id="codex-task-prompt" value={draft} disabled={busy} maxLength={12000} placeholder={zh ? '例如：把这篇文章的选材建议写得更具体，保留其他段落。' : 'For example: make the material recommendations more specific, keeping the other paragraphs.'} onChange={event => setDrafts(current => ({ ...current, [space.id]: event.target.value }))} />
+        <textarea id="codex-task-prompt" value={draft} disabled={busy} maxLength={20000} placeholder={zh ? '例如：把这篇文章的选材建议写得更具体，保留其他段落。' : 'For example: make the material recommendations more specific, keeping the other paragraphs.'} onChange={event => setDrafts(current => ({ ...current, [space.id]: event.target.value }))} />
         {relativePath && engine === 'codex' && <label className="codex-article-scope"><input type="checkbox" checked={articleOnly} disabled={busy} onChange={event => setArticleOnly(event.target.checked)} /><span>{zh ? '带上当前文章' : 'Include current article'}<small title={relativePath}>{relativePath}</small></span></label>}
         <button type="submit" className="btn primary" disabled={!available || busy || !draft.trim() || (engine !== 'codex' && !relativePath)}><Send size={14} />{busy ? (zh ? '正在提交…' : 'Submitting…') : zh ? '开始本地任务' : 'Start local task'}</button>
       </form>}

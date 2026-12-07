@@ -31,3 +31,13 @@
 @media(max-width:700px){.translation-comparison>div{grid-template-columns:1fr}}
 .pair[data-alignment="structural"]{border-inline-start:1px dashed color-mix(in srgb,var(--ink-soft) 30%,transparent)}
 .pair[data-alignment="locked"]{border-inline-start:1px solid transparent}
+.document-find{display:flex;align-items:center;gap:6px;padding:8px 16px;border-bottom:1px solid var(--line);font-size:13px}
+.document-find input,.quick-switch input{min-width:0;flex:1;background:transparent;color:var(--ink);border:0;outline:0;font:inherit}
+.document-find output{white-space:nowrap;color:var(--ink-soft)}
+::highlight(duck-find){background:#d8b65966;color:inherit}
+::highlight(duck-find-active){background:#e9b840;color:#17140e}
+.quick-switch{max-width:620px;width:calc(100vw - 40px)}
+.quick-target{display:flex;flex-direction:column;gap:4px;width:100%;padding:12px;border:0;border-radius:6px;background:transparent;text-align:left;color:var(--ink);font:inherit;cursor:pointer}
+.quick-target[aria-selected=true],.quick-target:hover{background:var(--hover)}
+.quick-target small{font-size:12px;color:var(--ink-soft);overflow-wrap:anywhere}
+.notes-ai-action{padding:8px 16px;border-bottom:1px solid var(--line)}

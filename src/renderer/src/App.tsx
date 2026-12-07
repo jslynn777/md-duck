@@ -1,48 +1,25 @@
+import { createContinuousReading } from '../../shared/continuous-reading'
+import { DocumentFind } from './DocumentFind'
+import { QuickSwitch } from './QuickSwitch'
+import { ParagraphEditor } from './ParagraphEditor'
+import { captureArticleSelection } from './article-selection'
+import { noteTaskPrompt } from '../../shared/note-task'
+import type { NoteRangeAnchor } from '../../shared/types'
 import { isAIConfigured } from '../../shared/ai'
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
-import {
-  CircleHelp,
-  Check,
-  FileText,
-  FolderOpen,
-  Hand,
-  Languages,
-  LoaderCircle as Loader2,
-  MessageSquarePlus,
-  MessageSquareText,
-  PanelLeft,
-  PanelRight,
-  Pause,
-  Play,
-  RotateCcw,
-  Settings,
-  Sparkles,
-  Square,
-  Trash,
-  Undo2,
-  Volume2,
-  X
-} from 'lucide-react'
-import { errorText, speechText, t, warningText } from '@shared/i18n'
-import { alignBlocks, parseDocument, reconcileNotes, formatTasks, type ParsedDoc } from '@shared/markdown'
-import {
-  type AppState,
-  type Block,
-  type DocUpdate,
-  type LearnedWord,
-  type Note,
-  type NotesResult,
-  type OpenedDocument,
-  type Preferences,
-  type ReadMode,
-  type BilingualLayout,
-  type UiLang
-} from '@shared/types'
+import { CircleHelp, Check, FileText, FolderOpen, LoaderCircle as Loader2, Pause, Play, RotateCcw, Settings, Sparkles, X } from 'lucide-react'
+import { errorText, speechText, t } from '@shared/i18n'
+import { reconcileNotes, formatTasks } from '@shared/markdown'
+import { parseDocumentCached as parseDocument } from '@shared/markdown-cache'
+import { pairingOverview } from '@shared/pairing-overview'
+import { useReadingPosition } from './hooks/useReadingPosition'
+import { useToast } from './hooks/useToast'
+import { type AppState, type Block, type DocUpdate, type LearnedWord, type Note, type NotesResult, type OpenedDocument, type Preferences, type ReadMode, type UiLang } from '@shared/types'
 import { wordKey } from '@shared/words'
-import { AssetScope, BlockView, canSpeak, isLatin, paintNoteHighlights, quoteSelectionForRange } from './blocks'
+import { AssetScope, canSpeak, isLatin, paintNoteHighlights, quoteSelectionForRange } from './blocks'
 import { UiProvider, useT, useUi } from './i18n'
 import { detectDocumentLanguage } from './document-language'
-import { ReadingLanguages, supportsEnglishTools, useReadingLanguage } from './reading-languages'
+import { ReadingLanguages, supportsEnglishTools } from './reading-languages'
 import { useSpeech } from './useSpeech'
 import logoMark from './assets/logo-mark.png'
 import { editNoteDraftKey, listNoteDrafts, noteDraftKey, readNoteDrafts, writeNoteDraftChanges, mergeNoteDraftChanges, isNoteDraftStorageKey, relocateNoteDraftKey, relocateNoteDrafts, relocateSpaceNoteDrafts, type NoteDraftEntry, type NoteDrafts } from './note-drafts'
@@ -50,46 +27,46 @@ import { NotesPanel } from './NotesPanel'
 import { NoteEditor, type NoteEditorTarget } from './NoteEditor'
 import { noteReadMode, resolveNoteBlock } from './note-location'
 import { ReadingOptions } from './ReadingOptions'
-import { BilingualColumns, RevealTranslation } from './BilingualColumns'
+import { BilingualColumns } from './BilingualColumns'
 import { ArticleOutline } from './ArticleOutline'
 import { WordPopover } from './WordPopover'
-import type { DictionaryResult, WordExplanation } from '@shared/word-help'
+import type { WordExplanation } from '@shared/word-help'
 import { savedWordExplanation } from './word-cache'
 import { SettingsModal } from './SettingsModal'
 import { UsageGuide } from './UsageGuide'
 import { ReviewAssociation } from './ReviewAssociation'
-import { normalizeQuoteText, type QuoteAnchor } from '@shared/quote-anchor'
+import { normalizeQuoteText } from '@shared/quote-anchor'
 import { TranslationUpdate } from './TranslationUpdate'
 import type { TranslationUpdateInput } from '../../shared/translation-update'
 import { TranslationNotice } from './TranslationNotice'
 import type { AISettings } from '@shared/ai'
 import { alignTranslatedBlocks } from '@shared/translation-alignment'
 import { sentenceForRange } from './sentence-context'
-import { selectionPosition, type SelectionRect } from './selection-position'
+
 import { inspectPairing } from '@shared/pairing-diagnostics'
-import { PairingStatus, PairingCheckDialog } from './PairingCheck'
+import { PairingCheckDialog } from './PairingCheck'
 import { LibraryPanel } from './LibraryPanel'
-import { libraryErrorCopy } from './library-tree'
+import { buildLibraryTree, libraryErrorCopy, type LibraryNode } from './library-tree'
 import type { LibraryChange } from '@shared/library'
 import { relocatePath, relocateScroll } from '@shared/library-relocation'
 import { ChangeReview } from './ChangeReview'
-import type { DocumentChange } from '@shared/document-changes'
+import { compareDocumentChanges, type DocumentChange } from '@shared/document-changes'
 import type { SpaceSummary } from '@shared/spaces'
 import { SpaceContext, SpaceOverview, spaceError } from './Spaces'
 import { SpaceCover, SpaceSwitcher } from './SpaceSwitcher'
 import { reducedSpaceMotion } from './space-motion'
-import { CodexTaskPanel, codexErrorCopy, codexPhaseLabel } from './CodexTaskPanel'
+import { CodexTaskPanel, codexErrorCopy } from './CodexTaskPanel'
 import { useCodexTasks } from './useCodexTasks'
-import type { CodexTaskSnapshot } from '@shared/codex-task'
 
-type Selection = { block: Block; quote: string; lang: 'source' | 'zh'; x: number; y: number; anchor?: SelectionRect; sentence?: string; quoteAnchor?: QuoteAnchor; keyboard?: boolean }
-type Popover = Selection & {
-  mode: 'menu' | 'note' | 'gloss' | 'learn'; gloss?: string; detail?: string; loading?: boolean; busy?: boolean; sentence?: string
-  lookupId?: string; sourcePath?: string; documentId?: string; dictionary?: DictionaryResult; dictionaryLoading?: boolean
-  explanation?: WordExplanation; details?: WordExplanation; error?: string; detailError?: string; wordOccurrence?: string
-}
-type Doc = OpenedDocument & { source: ParsedDoc; zh: ParsedDoc | null; notes: Note[] }
+import type { Doc, Popover } from './types'
+import { Sidebar } from './Sidebar'
+import { Topbar } from './Topbar'
+import { Reader } from './Reader'
+import { WordsPanel } from './WordsPanel'
+import { SelectionPopover } from './SelectionPopover'
+import { nodeEl } from './reader-dom'
 
+const EMPTY_NOTES: Note[] = []
 export function App() {
   const [state, setState] = useState<AppState | null>(null)
   const [startupError, setStartupError] = useState(false)
@@ -107,11 +84,22 @@ export function App() {
   const readingRestoreRef = useRef<{ request: number; path: string; key?: string; loaded: boolean } | null>(null)
   const wordRequests = useRef(new Map<string, string>())
   const [lightbox, setLightbox] = useState('')
-  const [toast, setToast] = useState('')
+  const { toast, show: flashToast } = useToast()
   const [settingsOpen, setSettingsOpen] = useState(false)
   const [guideOpen, setGuideOpen] = useState(false)
   const [spacesOpen, setSpacesOpen] = useState(false)
   const [codexOpen, setCodexOpen] = useState(false)
+  const [findOpen, setFindOpen] = useState(false)
+  const [quickOpen, setQuickOpen] = useState(false)
+  const [inlineChanges, setInlineChanges] = useState<DocumentChange[] | null>(null)
+  const [paragraphEdit, setParagraphEdit] = useState<{path:string;documentId?:string;side:'source'|'zh';blockKey:string}|null>(null)
+  const paragraphEditingRef = useRef(paragraphEdit)
+  paragraphEditingRef.current = paragraphEdit
+  const [noteRequest, setNoteRequest] = useState<{id:string;spaceId:string;relativePath:string;prompt:string;noteIds:string[]}|undefined>()
+  const reviewedTask = useRef('')
+  const [reviewRequest,setReviewRequest] = useState('')
+  const speechSequence = useRef(createContinuousReading())
+  const speechBaseSpeed = useRef(1)
   const codex = useCodexTasks(state?.activeSpaceId, state?.root)
   const [spaceTransition, setSpaceTransition] = useState<{ id: string; name: string; phase: 'opening' | 'ready' } | null>(null)
   const spaceTransitionRef = useRef(spaceTransition)
@@ -124,7 +112,7 @@ export function App() {
   const [pairingOpen, setPairingOpen] = useState(false)
   const [aiSettings, setAISettings] = useState<AISettings | null>(null)
   const [translationRequested, setTranslationRequested] = useState<string | null>(null)
-  useEffect(() => { setTranslationUpdate(null) }, [doc?.sourcePath, state?.activeSpaceId])
+  useEffect(() => { setTranslationUpdate(null); setParagraphEdit(null); setInlineChanges(null); setNoteRequest(undefined); setReviewRequest('') }, [doc?.sourcePath, state?.activeSpaceId])
   const [dismissedTranslations, setDismissedTranslations] = useState<Set<string>>(() => new Set())
   const [flash, setFlash] = useState<Set<string>>(new Set())
   const [changeFocus, setChangeFocus] = useState<{ sourcePath: string; key: string; lang: 'source' | 'zh' } | null>(null)
@@ -182,21 +170,36 @@ export function App() {
   const editingRef = useRef(false)
   const pendingRef = useRef<DocUpdate[]>([])
   const prevText = useRef<Map<string, string>>(new Map())
-  const lastSavedPosition = useRef<{ path: string; key: string } | null>(null)
   const flashTimer = useRef<number>(0)
   const relocatedOpenRef = useRef<string | null>(null)
   const latestStateRef = useRef(state)
   const lastLibraryRevision = useRef(0)
   latestStateRef.current = state
 
+  const readingPosition = useReadingPosition({ root: scrollRef, scope: state?.activeSpaceId ?? state?.root ?? '', path: doc?.sourcePath,
+    blocked: () => !!readingRestoreRef.current || (latestStateRef.current?.activeSpaceId ?? latestStateRef.current?.root ?? '') !== (state?.activeSpaceId ?? state?.root ?? ''),
+    save: (path, key) => window.api.saveScroll(path, key) })
+  const onScroll = useCallback(() => { if (!spaceSwitchPending.current) readingPosition.onScroll() }, [readingPosition.onScroll])
+  const flushReadingPosition = readingPosition.flush
+
   const speechNoteCb = useCallback((message: string) => setSpeechNote(message), [])
-  const speech = useSpeech(speechNoteCb)
-  const stopSpeech = speech.stop
+  const speech = useSpeech(speechNoteCb, (key) => {
+    const next = speechSequence.current.next(doc?.sourcePath ?? '', key, doc?.source.blocks ?? [])
+    if (!next) return
+    speechBaseSpeed.current = state?.prefs.speed ?? 1
+    speech.speak(next.key, next.text)
+  })
+  const stopSpeech = useCallback(() => { speechSequence.current.stop(); speech.stop() }, [speech.stop])
 
   const openDoc = useCallback(
     async (path: string, keepOnFailure = false) => {
+      if (paragraphEditingRef.current) { flashToast(latestStateRef.current?.prefs.ui === 'zh' ? '先保存或结束当前段落微调，再切换文章。' : 'Save or finish the paragraph edit before switching articles.'); return null }
+      // Capture immediately, even when the previous scroll frame has not run yet.
+      readingPosition.capture()
+      const flushedPosition = readingPosition.flush()
       const request = ++documentRequest.current
-      readingRestoreRef.current = { request, path, key: latestStateRef.current?.scroll[path], loaded: false }
+      const active = latestStateRef.current
+      readingRestoreRef.current = { request, path, key: readingPosition.get(active?.activeSpaceId ?? active?.root ?? '', path, active?.scroll[path]), loaded: false }
       stopSpeech()
       setPop(null)
       setNoteEditor(null)
@@ -205,11 +208,17 @@ export function App() {
       setPendingJump(null)
       setActiveNote(null)
       try {
+        await flushedPosition
+        if (request !== documentRequest.current) return null
         const opened = await window.api.openDoc(path)
         if (request !== documentRequest.current) return null
         prevText.current = new Map()
         const next = hydrate(opened)
-        if (readingRestoreRef.current?.request === request) readingRestoreRef.current.loaded = true
+        if (readingRestoreRef.current?.request === request) {
+          const restore = readingRestoreRef.current
+          if (restore.key && ![...next.source.blocks, ...(next.zh?.blocks ?? [])].some(block => block.key === restore.key)) restore.key = latestStateRef.current?.scroll[path]
+          restore.loaded = true
+        }
         setDoc(next)
         setSpaceTransition(current => current && current.id === latestStateRef.current?.activeSpaceId ? { ...current, phase: 'ready' } : current)
         return next
@@ -234,7 +243,6 @@ export function App() {
         const nextSpace = next.spaces?.find(space => space.id === next.activeSpaceId)
         setSpaceTransition(current => nextSpace ? current?.id === nextSpace.id && current.phase === 'opening' ? current : { id: nextSpace.id, name: nextSpace.name, phase: 'opening' } : null)
         lastLibraryRevision.current = 0
-        lastSavedPosition.current = null
         relocatedOpenRef.current = null
         restoreRef.current = null
         pendingRef.current = []
@@ -323,7 +331,7 @@ export function App() {
       if (oldDrafts[originalKey] && nextDrafts[mappedKey] !== oldDrafts[originalKey]) {
         const target = context.pop
         nextEditor = { sourcePath: nextPath, documentId: doc?.documentId, draftKey: originalKey, quote: target.quote, lang: target.lang,
-          blockId: target.block.id, blockKey: target.block.key, quoteAnchor: target.quoteAnchor,
+          blockId: target.block.id, blockKey: target.block.key, quoteAnchor: target.quoteAnchor, quoteRange: target.quoteRange,
           originalComment: '', unavailable: false }
         nextPop = null
       }
@@ -346,7 +354,7 @@ export function App() {
     setPendingJump((current) => current ? { ...current, sourcePath: relocatePath(current.sourcePath, moves) } : current)
     setTranslationRequested((current) => current ? relocatePath(current, moves) : current)
     setDismissedTranslations((current) => new Set([...current].map((path) => relocatePath(path, moves))))
-    if (lastSavedPosition.current) lastSavedPosition.current = { ...lastSavedPosition.current, path: relocatePath(lastSavedPosition.current.path, moves) }
+    readingPosition.relocate(latestStateRef.current?.activeSpaceId ?? latestStateRef.current?.root ?? '', path => relocatePath(path, moves))
     if (context.sourcePath && nextPath !== context.sourcePath) {
       ++documentRequest.current
       relocatedOpenRef.current = nextPath ?? null
@@ -410,9 +418,9 @@ export function App() {
   const prefs = state?.prefs
   const ui: UiLang = prefs?.ui ?? 'en'
   const mode: ReadMode = doc?.zh ? prefs?.mode ?? 'source' : 'source'
-  const sourceLanguage = useMemo(() => doc ? detectDocumentLanguage(doc.sourcePath, doc.sourceText) : undefined, [doc?.sourcePath, doc?.sourceText])
+  const sourceLanguage = useMemo(() => doc ? detectDocumentLanguage(doc.sourcePath, doc.sourceText, doc.source) : undefined, [doc?.sourcePath, doc?.sourceText])
   const translationLanguage = useMemo(() => doc?.zhText
-    ? detectDocumentLanguage(doc.zhPath ?? '', doc.zhText)
+    ? detectDocumentLanguage(doc.zhPath ?? '', doc.zhText, doc.zh ?? undefined)
     : 'zh', [doc?.zhPath, doc?.zhText])
   const readingLanguages = useMemo(() => ({ source: sourceLanguage, zh: translationLanguage }), [sourceLanguage, translationLanguage])
   const reviewing = notesOpen || wordsOpen
@@ -432,15 +440,17 @@ export function App() {
   const showZh = mode !== 'source' && hasZh
   const knownWords = useMemo(() => new Set((doc?.words ?? []).map((item) => item.key)), [doc?.words])
   const aligned = useMemo(
-    () => (doc?.zh && mode === 'bilingual' ? alignTranslatedBlocks(doc.source.blocks, doc.zh.blocks, doc.sourceText, doc.zhText ?? '', doc.translationAlignment) : null),
-    [doc, mode]
+    () => (doc?.zh ? alignTranslatedBlocks(doc.source.blocks, doc.zh.blocks, doc.sourceText, doc.zhText ?? '', doc.translationAlignment) : null),
+    [doc?.source, doc?.zh, doc?.sourceText, doc?.zhText, doc?.translationAlignment]
   )
-  const pairing = useMemo(() => doc ? inspectPairing({
+  const pairingInput = useMemo(() => doc ? ({
     sourceText: doc.sourceText, zhText: doc.zhText,
     source: doc.source, zh: doc.zh,
     alignment: doc.translationAlignment,
     alignmentState: doc.translationAlignmentState
   }) : null, [doc?.sourceText, doc?.zhText, doc?.source, doc?.zh, doc?.translationAlignment, doc?.translationAlignmentState])
+  const pairing = useMemo(() => pairingInput ? pairingOverview(pairingInput, aligned ?? undefined) : null, [pairingInput, aligned])
+  const pairingDetails = useMemo(() => pairingOpen && pairingInput ? inspectPairing(pairingInput) : null, [pairingOpen, pairingInput])
 
   useLayoutEffect(() => {
     const saved = restoreRef.current
@@ -470,7 +480,7 @@ export function App() {
     const restore = readingRestoreRef.current
     if (!doc || !root || !restore?.loaded || restore.path !== doc.sourcePath || restore.request !== documentRequest.current) return
     if (!pendingJumpRef.current && relocatedOpenRef.current !== doc.sourcePath) {
-      if (!restore.key) root.scrollTop = 0
+      if (!restore.key) { root.scrollTop = 0; root.querySelectorAll<HTMLElement>('[data-reading-column]').forEach(column => { column.scrollTop = 0 }) }
       else {
         const el = root.querySelector<HTMLElement>(`[data-key="${cssEscape(restore.key)}"]`)
         if (el) { const container = el.closest<HTMLElement>('[data-reading-column]') ?? root; container.scrollTop += el.getBoundingClientRect().top - container.getBoundingClientRect().top - 12 }
@@ -484,12 +494,12 @@ export function App() {
   }, [doc])
 
   useEffect(() => {
-    if (!pop && !noteEditor) {
+    if (!pop && !noteEditor && !paragraphEdit) {
       editingRef.current = false
       if (pendingRef.current.length) drainPending()
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [pop, noteEditor])
+  }, [pop, noteEditor, paragraphEdit])
 
   useLayoutEffect(() => {
     if (!pendingJump || !doc || doc.sourcePath !== pendingJump.sourcePath) return
@@ -511,8 +521,9 @@ export function App() {
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
       const target = event.target as HTMLElement
+      if (event.defaultPrevented || target.closest('dialog')) return
       // The native dialog handles Escape and keeps reader shortcuts inactive.
-      if (pairingOpen || guideOpen || spacesOpen || spaceContext) return
+      if (pairingOpen || guideOpen || spacesOpen || spaceContext || quickOpen || paragraphEdit) return
       if (event.key === 'Escape') {
         if (settingsOpen) return
         else if (noteEditor) setNoteEditor(null)
@@ -523,6 +534,19 @@ export function App() {
       }
       if (noteEditor || settingsOpen) return
       if (target.tagName === 'TEXTAREA' || target.tagName === 'INPUT' || target.tagName === 'SELECT' || target.isContentEditable) {
+        return
+      }
+      const command = event.metaKey || event.ctrlKey
+      if (command && event.key.toLowerCase() === 'f') { event.preventDefault(); setFindOpen(true); requestAnimationFrame(() => document.querySelector<HTMLInputElement>('.document-find input')?.focus()); if (doc?.zh) void savePrefs({mode:'bilingual'}); return }
+      if (command && event.key.toLowerCase() === 'k') { event.preventDefault(); setQuickOpen(true); return }
+      if (command && event.code === 'Backslash') { event.preventDefault(); void savePrefs({sidebar: !state?.prefs.sidebar}); return }
+      if (command && ['+','=','-','0'].includes(event.key)) { event.preventDefault(); void savePrefs({fontSize: event.key === '0' ? 18 : Math.max(15, Math.min(26, (state?.prefs.fontSize ?? 18) + (event.key === '-' ? -1 : 1)))}); return }
+      if (event.altKey && ['ArrowUp','ArrowDown'].includes(event.key)) {
+        event.preventDefault()
+        const flatten = (nodes: LibraryNode[]): import('../../shared/types').LibraryEntry[] => nodes.flatMap(node => node.kind === 'article' ? [node.entry] : flatten(node.children))
+        const list = state?.root ? flatten(buildLibraryTree(state.root,state.library,state.folders ?? [],false,state.prefs.librarySort)) : []
+        const index = list.findIndex(entry => entry.path === doc?.sourcePath), next = list[index + (event.key === 'ArrowDown' ? 1 : -1)]
+        if (next) void openDoc(next.path)
         return
       }
       if (event.altKey && event.key === 'Enter') {
@@ -541,7 +565,18 @@ export function App() {
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [pop, noteEditor, lightbox, speech.playing, hasZh, stopSpeech, settingsOpen, pairingOpen, guideOpen, spacesOpen, spaceContext, doc, state?.hasKey, ui])
+  }, [pop, noteEditor, lightbox, speech.playing, hasZh, stopSpeech, settingsOpen, pairingOpen, guideOpen, spacesOpen, spaceContext, quickOpen, paragraphEdit, doc, state?.hasKey, state?.prefs, ui])
+
+  useEffect(() => {
+    const task = codex.snapshot?.task
+    if (!task || task.phase !== 'review' || !task.noteIds?.length || reviewedTask.current === `${task.id}:${task.updatedAt}` || !doc || !state?.root) return
+    const relative = relativeInRoot(state.root, doc.sourcePath)
+    if (task.relativePath !== relative) return
+    reviewedTask.current = `${task.id}:${task.updatedAt}`
+    const note = doc.notes.find(item => task.noteIds!.includes(item.id))
+    if (note) { setCodexOpen(false); setNotesOpen(true); setWordsOpen(false); jumpToNote(note) }
+    setReviewRequest(`${task.id}:${task.updatedAt}`)
+  }, [codex.snapshot?.task?.phase, codex.snapshot?.task?.updatedAt, doc?.sourcePath, doc?.notes])
 
   useEffect(() => {
     const sync = (event: StorageEvent) => {
@@ -569,6 +604,25 @@ export function App() {
     return () => window.removeEventListener('beforeunload', guard)
   }, [])
 
+  const notes = doc?.notes ?? EMPTY_NOTES
+  const openNotes = notes.filter((note) => note.status !== 'resolved')
+  const activeDraftKey = doc && pop ? noteDraftKey(doc.sourcePath, pop.lang, pop.block) : ''
+  const activeDraft = drafts[activeDraftKey]
+  const draftEntries = useMemo(() => listNoteDrafts(drafts).filter(entry => !state?.root || pathInSpace(draftPathInCurrentSpace(entry), state.root)), [drafts,state?.root,state?.spaces,state?.spaceRootAliases])
+  const panelDrafts = useMemo(() => draftEntries.map((entry) => {
+    const targetPath = draftPathInCurrentSpace(entry)
+    const isCurrent = targetPath === doc?.sourcePath
+    const saved = isCurrent && entry.kind === 'note' ? notes.find((note) => note.id === entry.target) : undefined
+    const target = saved ?? draftLocation(entry)
+    const unavailable = isCurrent && (entry.kind === 'note' && !saved || !resolveNoteBlock(target, doc!.source.blocks, doc!.zh?.blocks ?? null).block)
+    return {
+      ...entry, isCurrent, isEdit: entry.kind === 'note', unavailable,
+      documentLabel: (state?.library.find((item) => item.path === targetPath)?.title ?? entry.sourcePath.split(/[/\\]/).slice(-2).join('/')) + (targetPath !== entry.sourcePath ? (ui === 'zh' ? ' · 旧位置草稿' : ' · Draft from previous location') : '')
+    }
+  }).sort((a, b) => Number(b.isCurrent) - Number(a.isCurrent)), [draftEntries,doc?.sourcePath,doc?.source,doc?.zh,notes,state?.library,ui])
+  const editorComment = noteEditor ? drafts[noteEditor.draftKey]?.comment ?? noteEditor.originalComment : ''
+
+
   if (!state) {
     const zh = /^zh\b/i.test(navigator.language)
     return (
@@ -584,6 +638,7 @@ export function App() {
     )
   }
 
+  const quickDialog = quickOpen && <QuickSwitch articles={state.library} spaces={state.spaces ?? []} ui={ui} onChoose={target => { if (target.kind === 'article') void openDoc(target.id); else void switchToSpace(target.id).catch(error => flashToast(spaceError(error,ui))) }} onClose={() => setQuickOpen(false)} />
   const settingsDialog = settingsOpen && <SettingsModal
     state={state} onPrefs={savePrefs} aiSettings={aiSettings} onAISettings={applyAISettings}
     onClose={() => setSettingsOpen(false)}
@@ -598,11 +653,11 @@ export function App() {
     onContext={space => setSpaceContext({ space, path: space.id === state.activeSpaceId && !doc?.missing ? doc?.sourcePath : undefined })}
     onClose={() => setSpacesOpen(false)} />
   const spaceContextDialog = spaceContext && <SpaceContext ui={ui} space={spaceContext.space} path={spaceContext.path} onClose={() => setSpaceContext(null)} />
-  const codexPanel = activeSpace && <CodexTaskPanel open={codexOpen} ui={ui} space={activeSpace} engine={codex.engine} onEngine={codex.setEngine} onSettings={() => setSettingsOpen(true)}
+  const codexPanel = activeSpace && <CodexTaskPanel open={codexOpen} ui={ui} space={activeSpace} noteRequest={noteRequest} engine={codex.engine} onEngine={codex.setEngine} onSettings={() => setSettingsOpen(true)}
     relativePath={doc && pathInSpace(doc.sourcePath, activeSpace.root) ? doc.sourcePath.replaceAll('\\', '/').slice(activeSpace.root.replaceAll('\\', '/').replace(/\/$/, '').length + 1) : undefined}
     snapshot={codex.snapshot} loading={codex.loading || codex.checking} busy={codex.busy} controlBusy={codex.controlBusy} replyBusy={codex.replyBusy} error={codex.error}
     onClose={() => { captureAnchor(); setCodexOpen(false); document.querySelector<HTMLButtonElement>('.space-ai-entry')?.focus() }}
-    onRefresh={() => void codex.check().catch(() => {})} onStart={codex.start} onStop={codex.stop} onTakeover={codex.takeover} onRespond={codex.respond}
+    onRefresh={() => void codex.check().catch(() => {})} onStart={async input => { await codex.start(input); setNoteRequest(undefined) }} onStop={codex.stop} onTakeover={codex.takeover} onRespond={codex.respond}
     onReview={path => {
       const normalized = path.replaceAll('\\', '/')
       if (normalized.split('/').some(part => part === '..' || part === '.')) return
@@ -618,6 +673,8 @@ export function App() {
         <Welcome dragOver={dragOver} setDragOver={setDragOver} onDrop={onDropPath} noRoot onPrefs={savePrefs} onSettings={() => setSettingsOpen(true)} onGuide={() => setGuideOpen(true)} />
         <div className="welcome-spaces"><SpaceSwitcher ui={ui} spaces={state.spaces ?? []} activeSpaceId={state.activeSpaceId ?? null}
           onSwitch={id => switchToSpace(id, false)} onAdd={addSpace} onManage={() => void showSpaces()} /></div>
+        {quickDialog}
+        {toast && <div className="toast" role="status">{toast}</div>}
         {settingsDialog}
         {guideDialog}
         {spacesDialog}
@@ -626,23 +683,6 @@ export function App() {
     )
   }
 
-  const notes = doc?.notes ?? []
-  const openNotes = notes.filter((note) => note.status !== 'resolved')
-  const activeDraftKey = doc && pop ? noteDraftKey(doc.sourcePath, pop.lang, pop.block) : ''
-  const activeDraft = drafts[activeDraftKey]
-  const draftEntries = listNoteDrafts(drafts).filter(entry => !state.root || pathInSpace(draftPathInCurrentSpace(entry), state.root))
-  const panelDrafts = draftEntries.map((entry) => {
-    const targetPath = draftPathInCurrentSpace(entry)
-    const isCurrent = targetPath === doc?.sourcePath
-    const saved = isCurrent && entry.kind === 'note' ? notes.find((note) => note.id === entry.target) : undefined
-    const target = saved ?? draftLocation(entry)
-    const unavailable = isCurrent && (entry.kind === 'note' && !saved || !resolveNoteBlock(target, doc!.source.blocks, doc!.zh?.blocks ?? null).block)
-    return {
-      ...entry, isCurrent, isEdit: entry.kind === 'note', unavailable,
-      documentLabel: (state.library.find((item) => item.path === targetPath)?.title ?? entry.sourcePath.split(/[/\\]/).slice(-2).join('/')) + (targetPath !== entry.sourcePath ? (ui === 'zh' ? ' · 旧位置草稿' : ' · Draft from previous location') : '')
-    }
-  }).sort((a, b) => Number(b.isCurrent) - Number(a.isCurrent))
-  const editorComment = noteEditor ? drafts[noteEditor.draftKey]?.comment ?? noteEditor.originalComment : ''
 
   return (
     <UiProvider value={ui}>
@@ -741,8 +781,9 @@ export function App() {
         {doc && !doc.missing && <ChangeReview key={doc.documentId ?? doc.sourcePath}
           sourcePath={doc.sourcePath} documentId={doc.documentId} sourceText={doc.sourceText} zhText={doc.zhText}
           version={doc.assetVersion} summary={state.library.find(entry => entry.path === doc.sourcePath)?.changes} ui={ui}
-          onLocate={locateChange} onClose={() => setChangeFocus(null)} onReload={() => void openDoc(doc.sourcePath, true)} />}
+          autoShowRevision={reviewRequest} onInlineChanges={setInlineChanges} hasDrafts={panelDrafts.some(draft => draft.isCurrent)} onLocate={locateChange} onClose={() => setChangeFocus(null)} onReload={() => void openDoc(doc.sourcePath, true)} />}
 
+        {findOpen && doc && <DocumentFind root={scrollRef} version={`${doc.sourcePath}:${doc.assetVersion}:${mode}:${prefs?.bilingualLayout}:${paragraphEdit?.blockKey ?? ''}:${inlineChanges?.length ?? 'off'}`} ui={ui} onClose={() => setFindOpen(false)} />}
         <div className="scroll" ref={scrollRef} onScrollCapture={onScroll}>
           {doc && !doc.missing && (!dismissedTranslations.has(doc.sourcePath) || translationRequested === doc.sourcePath) && (
             <TranslationNotice
@@ -790,14 +831,14 @@ export function App() {
               onCloseDocument={closeDocument}
               onAssociated={setNotes}
               onSpeak={speakBlock}
-              onSelect={(block, quote, lang, rect, sentence, quoteAnchor) => {
+              onSelect={(block, quote, lang, rect, sentence, quoteAnchor, quoteRange) => {
                 editingRef.current = true
                 setPop({
                   block,
                   quote,
                   lang,
                   sentence,
-                  quoteAnchor,
+                  quoteAnchor, quoteRange,
                   mode: 'menu',
                   anchor: { left: rect.left, right: rect.right, top: rect.top, bottom: rect.bottom },
                   x: rect.left + rect.width / 2,
@@ -810,6 +851,10 @@ export function App() {
                 const row = aligned?.rows.find(row => row.zh?.key === block.key)
                 setTranslationUpdate({path:doc.sourcePath,documentId:doc.documentId,input:{mode,targetKey:block.key,sourceKey:row?.source?.key}})
               }}
+              onEdit={(block, side) => { if (paragraphEditingRef.current) return; editingRef.current = true; setPop(null); setParagraphEdit({path:doc.sourcePath,documentId:doc.documentId,side,blockKey:block.key}) }}
+              inlineChanges={inlineChanges}
+              editing={paragraphEdit?.path === doc.sourcePath ? {side:paragraphEdit.side,blockKey:paragraphEdit.blockKey,node:<ParagraphEditor key={`${paragraphEdit.path}:${paragraphEdit.side}:${paragraphEdit.blockKey}`} sourcePath={paragraphEdit.path} documentId={paragraphEdit.documentId} side={paragraphEdit.side} blockKey={paragraphEdit.blockKey} ui={ui} onCancel={() => { paragraphEditingRef.current = null; setParagraphEdit(null) }} onSaved={result => { const path = paragraphEdit.path; paragraphEditingRef.current = null; setParagraphEdit(null); void openDoc(path,true).then(() => { if (result.blockKey) setPendingJump({sourcePath:path,key:result.blockKey,lang:result.side}) }) }} />} : undefined}
+              onSelectionError={() => flashToast(ui === 'zh' ? '一次最多选择 100 段，请缩小范围后批注。' : 'Select up to 100 paragraphs per note.')}
               onWord={learnWord}
               knownWords={knownWords}
               activeWord={pop?.mode === 'learn' && pop.sourcePath === doc.sourcePath && !settingsOpen && !noteEditor && !lightbox ? pop.wordOccurrence ?? null : null}
@@ -830,6 +875,7 @@ export function App() {
             <button className="play" onClick={() => speech.toggle()} title={speech.playing.paused ? t(ui, 'resume') : t(ui, 'pause')} aria-label={speech.playing.paused ? t(ui, 'resume') : t(ui, 'pause')}>
               {speech.playing.paused ? <Play size={16} /> : speech.playing.preparing ? <Loader2 className="spin" size={16} /> : <Pause size={16} />}
             </button>
+            <div className="speech-speeds" aria-label={ui === 'zh' ? '朗读速度' : 'Reading speed'}>{[.8,1,1.2].map(speed => <button key={speed} className="btn small ghost" aria-pressed={prefs?.speed === speed} onClick={() => { speech.setRate(speed / speechBaseSpeed.current); void savePrefs({speed}) }}>{speed.toFixed(1)}×</button>)}</div>
             <span className="label">{speech.playing.paused ? t(ui, 'paused') : speechText(ui, speechNote) || t(ui, 'reading')}</span>
             {doc?.source.blocks.some((block) => block.key === speech.playing?.key) && <button onClick={replay} title={t(ui, 'replay')} aria-label={t(ui, 'replay')}>
               <RotateCcw size={15} />
@@ -844,11 +890,12 @@ export function App() {
       {wordsOpen && doc && (
         <WordsPanel
           words={doc.words}
+          onJump={item => { const unique = (matches:Block[]) => matches.length === 1 ? matches[0] : undefined; const block = unique(doc.source.blocks.filter(block => !!item.blockId && block.id === item.blockId)) ?? unique(doc.source.blocks.filter(block => block.key === item.blockKey)) ?? unique(doc.source.blocks.filter(block => !!item.sentence && block.text.includes(item.sentence))); if (block) revealBlock(doc.sourcePath,block.key,'source'); else flashToast(t(ui,'noteLocateFailed')) }}
           onListen={(item) => {
             const list = item ? [item] : doc.words
             const script = list.map((entry) => `${entry.word}. ${entry.sentence}`).join(' ')
             if (script.trim()) {
-              speech.speak('words', script)
+              speakText('words', script)
             }
           }}
           onDelete={(id) => void window.api.deleteWord(doc.sourcePath, id, doc.documentId).then((words) => setWords(words, doc.sourcePath)).catch(reportReviewError)}
@@ -864,6 +911,11 @@ export function App() {
           onEdit={editNote}
           drafts={panelDrafts}
           onResumeDraft={(key) => void resumeDraft(key)}
+          onGiveToAI={list => {
+            if (!doc || !state.activeSpaceId || !state.root) return
+            setNoteRequest({id:crypto.randomUUID(),spaceId:state.activeSpaceId,relativePath:relativeInRoot(state.root,doc.sourcePath),prompt:noteTaskPrompt(relativeInRoot(state.root,doc.sourcePath),list,ui),noteIds:list.map(note => note.id)})
+            setNotesOpen(false); setWordsOpen(false); setCodexOpen(true); void codex.check().catch(() => {})
+          }}
           onCopy={(list) => void copyTasks(list)}
           onStatus={(id, s) => { if (doc) void window.api.setNoteStatus(doc.sourcePath, id, s, doc.documentId).then((result) => setNotes(result, doc.sourcePath)).catch(reportReviewError) }}
           onDelete={(id) => { if (doc) void window.api.deleteNote(doc.sourcePath, id, doc.documentId).then((result) => setNotes(result, doc.sourcePath)).catch(reportReviewError) }}
@@ -871,12 +923,13 @@ export function App() {
         />
       )}
 
+      {quickDialog}
       {translationUpdate && doc?.sourcePath === translationUpdate.path && <TranslationUpdate sourcePath={translationUpdate.path} documentId={translationUpdate.documentId} input={translationUpdate.input} ui={ui} onClose={() => setTranslationUpdate(null)} onApplied={() => void openDoc(translationUpdate.path, true)} />}
       {guideDialog}
       {codexPanel}
-      {pairingOpen && pairing && doc && (
+      {pairingOpen && pairingDetails && doc && (
         <PairingCheckDialog
-          report={pairing} ui={ui} sourcePath={doc.sourcePath} zhPath={doc.zhPath} documentId={doc.documentId} hasDrafts={panelDrafts.some(draft => draft.isCurrent)} onLocked={() => { const path = doc.sourcePath; void window.api.getState().then(next => { if (activeContextRef.current.sourcePath !== path) return; latestStateRef.current = next; setState(next); void openDoc(path, true) }) }}
+          report={pairingDetails} ui={ui} sourcePath={doc.sourcePath} zhPath={doc.zhPath} documentId={doc.documentId} hasDrafts={panelDrafts.some(draft => draft.isCurrent)} onLocked={() => { const path = doc.sourcePath; void window.api.getState().then(next => { if (activeContextRef.current.sourcePath !== path) return; latestStateRef.current = next; setState(next); void openDoc(path, true) }) }}
           onClose={() => setPairingOpen(false)}
           onLocate={(location) => {
             setPairingOpen(false)
@@ -924,10 +977,10 @@ export function App() {
           audioState={wordAudioState(pop)}
           onStopAudio={speech.stop}
           autoFocus={!!pop.keyboard}
-          onSpeak={() => speech.speak(`sel:${pop.quote}`, pop.quote)}
-          onSlowSpeak={() => speech.speak(`word-slow:${pop.quote}`, pop.quote, 0.75)}
+          onSpeak={() => speakText(`sel:${pop.quote}`, pop.quote)}
+          onSlowSpeak={() => speakText(`word-slow:${pop.quote}`, pop.quote, 0.75)}
           onReadSentence={() => {
-            if (pop.sentence) speech.speak(`sent:${pop.lookupId}`, pop.sentence)
+            if (pop.sentence) speakText(`sent:${pop.lookupId}`, pop.sentence)
           }}
           onDetail={() => void fetchWordExplanation(pop, true)}
           onRetry={() => void fetchWordExplanation(pop, false)}
@@ -956,7 +1009,7 @@ export function App() {
           onDetail={() => runGloss(true)}
           onAnnotate={() => beginNote(pop)}
           onSpeak={() => {
-            if (isLatin(pop.quote)) speech.speak(`sel:${pop.quote}`, pop.quote)
+            if (isLatin(pop.quote)) speakText(`sel:${pop.quote}`, pop.quote)
             setPop(null)
           }}
           onSaveNote={saveNote}
@@ -1074,36 +1127,8 @@ export function App() {
     updates.forEach(applyUpdate)
   }
 
-  function onScroll() {
-    const root = scrollRef.current?.querySelector<HTMLElement>('[data-reading-column="source"]') ?? scrollRef.current
-    if (!root || !doc || readingRestoreRef.current || spaceSwitchPending.current) return
-    const top = root.getBoundingClientRect().top
-    for (const element of root.querySelectorAll<HTMLElement>('[data-key]')) {
-      if (element.getBoundingClientRect().bottom <= top + 4) continue
-      const key = element.dataset.key ?? ''
-      if (lastSavedPosition.current?.path === doc.sourcePath && lastSavedPosition.current.key === key) return
-      lastSavedPosition.current = { path: doc.sourcePath, key }
-      void window.api.saveScroll(doc.sourcePath, key).catch(() => {})
-      setState((current) => current ? { ...current, scroll: { ...current.scroll, [doc.sourcePath]: key } } : current)
-      break
-    }
-  }
-
-  async function flushReadingPosition() {
-    const root = scrollRef.current?.querySelector<HTMLElement>('[data-reading-column="source"]') ?? scrollRef.current
-    if (!root || !doc || readingRestoreRef.current) return
-    const top = root.getBoundingClientRect().top
-    for (const element of root.querySelectorAll<HTMLElement>('[data-key]')) {
-      if (element.getBoundingClientRect().bottom <= top + 4) continue
-      const key = element.dataset.key ?? ''
-      await window.api.saveScroll(doc.sourcePath, key)
-      lastSavedPosition.current = { path: doc.sourcePath, key }
-      setState(current => current ? { ...current, scroll: { ...current.scroll, [doc.sourcePath]: key } } : current)
-      break
-    }
-  }
-
   async function prepareSpaceChange() {
+    if (paragraphEditingRef.current) throw new Error('SPACE_PARAGRAPH_EDITING')
     if (savingNoteRef.current) throw new Error('SPACE_NOTE_BUSY')
     if (!draftPersistedRef.current && !persistDrafts(draftsRef.current)) {
       throw new Error('SPACE_DRAFT_UNSAVED')
@@ -1228,21 +1253,18 @@ export function App() {
     if (!doc) return
     const selection = window.getSelection()
     if (!selection || selection.isCollapsed || !selection.rangeCount) return
-    const host = nodeEl(selection.anchorNode)?.closest<HTMLElement>('[data-key][data-lang]')
-    if (!host || host !== nodeEl(selection.focusNode)?.closest('[data-key][data-lang]') || !scrollRef.current?.contains(host)) return
-    const lang = host.dataset.lang === 'zh' ? 'zh' : 'source'
-    const block = (lang === 'zh' ? doc.zh?.blocks : doc.source.blocks)?.find((item) => item.key === host.dataset.key)
-    if (!block) return
     const range = selection.getRangeAt(0)
-    const target = quoteSelectionForRange(block, host, range)
-    const quote = target?.quote ?? selection.toString().trim()
-    if (!quote) return
+    if (!scrollRef.current) return
+    let captured: ReturnType<typeof captureArticleSelection>
+    try { captured = captureArticleSelection(scrollRef.current,doc.source.blocks,doc.zh?.blocks ?? null,range) } catch { flashToast(ui === 'zh' ? '一次最多选择 100 段。' : 'Select up to 100 paragraphs.'); return }
+    if (!captured) return
+    const {block,lang,quote,quoteAnchor,quoteRange} = captured
     const rect = range.getBoundingClientRect()
     if (lang === 'source' && supportsEnglishTools(sourceLanguage) && /^[A-Za-z]+(?:['’-][A-Za-z]+)*$/.test(quote)) {
       openWordCard(block, quote, rect.left + rect.width / 2, rect.bottom + 8, false, sentenceForRange(range), undefined, true)
     } else {
       editingRef.current = true
-      setPop({ block, quote, lang, quoteAnchor: target?.quoteAnchor, mode: 'menu', keyboard: true,
+      setPop({ block, quote, lang, quoteAnchor, quoteRange, mode: 'menu', keyboard: true,
         anchor: rect, x: rect.left + rect.width / 2, y: rect.bottom + 8, sentence: sentenceForRange(range) })
     }
   }
@@ -1262,8 +1284,21 @@ export function App() {
     finally { setRestoringReview(false) }
   }
 
+  function speakText(key: string, text: string, rate = 1) {
+    if (speech.playing?.key !== key) {
+      speechSequence.current.stop()
+      speechBaseSpeed.current = state?.prefs.speed ?? 1
+    }
+    speech.speak(key, text, rate)
+  }
+
   function speakBlock(block: Block, lang: 'source' | 'zh') {
     if (lang !== 'source' || !canSpeak(block)) return
+    if (speech.playing?.key !== block.key) {
+      const blocks = doc?.source.blocks.filter(canSpeak) ?? [], index = blocks.findIndex(item => item.key === block.key)
+      if (doc && index >= 0) speechSequence.current.begin(doc.sourcePath,blocks,block.key)
+      speechBaseSpeed.current = state?.prefs.speed ?? 1
+    }
     speech.speak(block.key, block.text)
   }
 
@@ -1297,7 +1332,7 @@ export function App() {
     editingRef.current = true
     const draft = doc ? drafts[noteDraftKey(doc.sourcePath, target.lang, target.block)] : undefined
     setNoteError('')
-    setPop({ ...target, mode: 'note', quote: draft?.quote ?? target.quote, quoteAnchor: draft ? draft.quoteAnchor : target.quoteAnchor })
+    setPop({ ...target, mode: 'note', quote: draft?.quote ?? target.quote, quoteAnchor: draft ? draft.quoteAnchor : target.quoteAnchor, quoteRange: draft ? draft.quoteRange : target.quoteRange })
   }
 
   function persistDrafts(next: NoteDrafts) {
@@ -1348,7 +1383,7 @@ export function App() {
     if (!doc || !pop) return
     const key = noteDraftKey(doc.sourcePath, pop.lang, pop.block)
     const next = { ...draftsRef.current }
-    if (comment) next[key] = { quote: pop.quote, comment, quoteAnchor: pop.quoteAnchor }
+    if (comment) next[key] = { quote: pop.quote, comment, quoteAnchor: pop.quoteAnchor, quoteRange: pop.quoteRange }
     else delete next[key]
     persistDrafts(next)
     setNoteError('')
@@ -1366,7 +1401,7 @@ export function App() {
       blockKey: entry.kind === 'key' ? entry.target : null,
       quote: entry.quote,
       quoteLang: entry.lang,
-      quoteAnchor: entry.quoteAnchor
+      quoteAnchor: entry.quoteAnchor, quoteRange: entry.quoteRange
     }
   }
 
@@ -1380,7 +1415,7 @@ export function App() {
     setNoteEditor({
       sourcePath: doc.sourcePath, documentId: doc.documentId, draftKey, noteId: note.id,
       quote: draftsRef.current[draftKey]?.quote ?? note.quote, lang: note.quoteLang,
-      blockId: note.blockId, blockKey: location.block?.key ?? note.blockKey, quoteAnchor: draftsRef.current[draftKey]?.quoteAnchor ?? note.quoteAnchor,
+      blockId: note.blockId, blockKey: location.block?.key ?? note.blockKey, quoteAnchor: draftsRef.current[draftKey]?.quoteAnchor ?? note.quoteAnchor, quoteRange: draftsRef.current[draftKey]?.quoteRange ?? note.quoteRange,
       originalComment: note.comment, unavailable: false,
       warning: location.block ? undefined : t(ui, 'originalUnavailable')
     })
@@ -1405,7 +1440,7 @@ export function App() {
     setPop(null)
     setNoteError('')
     setNoteEditor({
-      sourcePath, documentId: current?.documentId, draftKey: key, quote: entry.quote, lang: entry.lang, quoteAnchor: saved?.quoteAnchor ?? entry.quoteAnchor,
+      sourcePath, documentId: current?.documentId, draftKey: key, quote: entry.quote, lang: entry.lang, quoteAnchor: saved?.quoteAnchor ?? entry.quoteAnchor, quoteRange: saved?.quoteRange ?? entry.quoteRange,
       noteId: entry.kind === 'note' ? entry.target : undefined,
       blockId: entry.kind !== 'note' && location.block ? location.block.id : target.blockId, blockKey: location.block?.key ?? target.blockKey,
       originalComment: saved?.comment ?? '',
@@ -1423,7 +1458,7 @@ export function App() {
     if (!noteEditor) return
     const next = { ...draftsRef.current }
     if (noteEditor.noteId ? comment === noteEditor.originalComment : !comment) delete next[noteEditor.draftKey]
-    else next[noteEditor.draftKey] = { quote: noteEditor.quote, comment, quoteAnchor: noteEditor.quoteAnchor }
+    else next[noteEditor.draftKey] = { quote: noteEditor.quote, comment, quoteAnchor: noteEditor.quoteAnchor, quoteRange: noteEditor.quoteRange }
     persistDrafts(next)
     setNoteError('')
   }
@@ -1433,7 +1468,7 @@ export function App() {
     const comment = draftsRef.current[noteEditor.draftKey]?.comment ?? noteEditor.originalComment
     const note: Note = {
       id: noteEditor.noteId ?? crypto.randomUUID(), blockId: noteEditor.blockId, blockKey: noteEditor.blockKey,
-      quote: noteEditor.quote, quoteLang: noteEditor.lang, quoteAnchor: noteEditor.quoteAnchor, comment: comment.trim(),
+      quote: noteEditor.quote, quoteLang: noteEditor.lang, quoteAnchor: noteEditor.quoteAnchor, quoteRange: noteEditor.quoteRange, comment: comment.trim(),
       createdAt: new Date().toISOString(), status: 'open'
     }
     await commitNote(noteEditor.sourcePath, note, noteEditor.draftKey, comment, noteEditor)
@@ -1459,7 +1494,7 @@ export function App() {
       explanation, loading: !explanation && !!state?.hasKey, dictionaryLoading: true, x, y
     }
     setPop(target)
-    if (read) speech.speak(`word:${wordKey(word)}`, word)
+    if (read) speakText(`word:${wordKey(word)}`, word)
     void fetchWordDictionary(target)
     if (!explanation && state?.hasKey) void fetchWordExplanation(target, false)
   }
@@ -1487,7 +1522,7 @@ export function App() {
     updateWordCard(target, detail ? { busy: true, detailError: undefined } : { loading: true, error: undefined })
     let result: WordExplanation
     try {
-      result = await window.api.explainWord(target.quote, target.sentence, detail)
+      result = await window.api.explainWord(target.quote, target.sentence, detail, {sourcePath:target.sourcePath,documentId:target.documentId,blockId:target.block.id,blockKey:target.block.key})
       updateWordCard(target, detail
         ? { details: result, busy: false }
         : { explanation: result, loading: false })
@@ -1498,7 +1533,6 @@ export function App() {
       updateWordCard(target, detail ? { busy: false, detailError: message } : { loading: false, error: message })
       return
     }
-    if (detail) return
     const sourcePath = target.sourcePath
     if (wordRequests.current.get(JSON.stringify([sourcePath, wordKey(target.quote)])) !== target.lookupId) return
     const saved = doc?.sourcePath === sourcePath ? doc.words.find((item) => item.key === wordKey(target.quote)) : undefined
@@ -1510,6 +1544,8 @@ export function App() {
         sentence: target.sentence,
         meaning: result.meaning,
         explanation: result,
+        pronunciations: target.dictionary?.pronunciations ?? (activeContextRef.current.pop?.lookupId === target.lookupId ? activeContextRef.current.pop?.dictionary?.pronunciations : saved?.pronunciations),
+        blockKey: target.block.key,
         blockId: target.block.id,
         createdAt: saved?.createdAt ?? new Date().toISOString()
       }
@@ -1558,7 +1594,7 @@ export function App() {
     if (!pop || !doc) return
     const note: Note = {
       id: crypto.randomUUID(), blockId: pop.block.id, blockKey: pop.block.key,
-      quote: pop.quote, quoteLang: pop.lang, quoteAnchor: pop.quoteAnchor, comment: comment.trim(),
+      quote: pop.quote, quoteLang: pop.lang, quoteAnchor: pop.quoteAnchor, quoteRange: pop.quoteRange, comment: comment.trim(),
       createdAt: new Date().toISOString(), status: 'open'
     }
     await commitNote(doc.sourcePath, note, noteDraftKey(doc.sourcePath, pop.lang, pop.block), comment, pop)
@@ -1648,666 +1684,6 @@ export function App() {
     }
   }
 
-  function flashToast(message: string) {
-    setToast(message)
-    window.setTimeout(() => setToast(''), 1800)
-  }
-}
-
-/* ---------- Sidebar ---------- */
-
-function Sidebar({
-  state,
-  visible,
-  doc,
-  onOpen,
-  onPrefs,
-  onJump,
-  onPickRoot,
-  onFileMenu,
-  onLibraryChange,
-  onError,
-  onGuide
-}: {
-  state: AppState
-  visible: boolean
-  doc: Doc | null
-  onOpen: (path: string) => void
-  onPrefs: (patch: Partial<Preferences>) => void
-  onJump: (key: string) => void
-  onPickRoot: () => void
-  onFileMenu: (path: string, position: { x: number; y: number }) => void
-  onLibraryChange: (change: LibraryChange) => void
-  onError: (message: string) => void
-  onGuide: () => void
-}) {
-  const tr = useT()
-  const tab = state.prefs.sidebarTab
-  const folderName = state.spaces?.find(space => space.id === state.activeSpaceId)?.name ?? state.root?.split(/[/\\]/).filter(Boolean).pop() ?? tr('folderFallback')
-  return (
-    <aside className="sidebar" style={{ display: visible ? undefined : 'none' }}>
-      <div className="sidebar-drag" />
-      <div className="sidebar-tabs">
-        <button className={tab === 'files' ? 'on' : ''} aria-pressed={tab === 'files'} onClick={() => onPrefs({ sidebarTab: 'files' })}>
-          {tr('articles')}
-        </button>
-        <button className={tab === 'outline' ? 'on' : ''} aria-pressed={tab === 'outline'} onClick={() => onPrefs({ sidebarTab: 'outline' })}>
-          {tr('outline')}
-        </button>
-      </div>
-      <div className="sidebar-scroll">
-        {tab === 'files' ? (
-          <LibraryPanel key={`${state.activeSpaceId ?? ''}:${state.root ?? ''}`} spaceId={state.activeSpaceId} root={state.root} entries={state.library} folders={state.folders ?? []}
-            issue={state.libraryIssue} ui={state.prefs.ui} currentPath={doc?.sourcePath ?? null}
-            sort={state.prefs.librarySort} onSortChange={(librarySort) => onPrefs({ librarySort })}
-            onOpen={onOpen} onFileMenu={onFileMenu} onChange={onLibraryChange} onError={onError} />
-        ) : doc ? (
-          <ArticleOutline doc={doc} mode={state.prefs.mode} onJump={onJump} />
-        ) : (
-          <p className="empty-notes">{tr('outlineEmpty')}</p>
-        )}
-      </div>
-      <div className="sidebar-foot">
-        <button className="btn ghost small" onClick={onPickRoot} title={`${state.root ?? ''}\n${state.prefs.ui === 'zh' ? '切换文章空间' : 'Switch article space'}`}>
-          <FolderOpen size={15} /> <span className="folder-name">{folderName}</span>
-        </button>
-        <button className="btn ghost icon guide-entry" onClick={onGuide} title={state.prefs.ui === 'zh' ? '使用指南' : 'Using MD Duck'} aria-label={state.prefs.ui === 'zh' ? '使用指南' : 'Using MD Duck'}><CircleHelp size={16} /></button>
-      </div>
-    </aside>
-  )
-}
-
-/* ---------- Topbar ---------- */
-
-function Topbar({
-  doc,
-  prefs,
-  sidebarVisible,
-  onToggleSidebar,
-  onSettings,
-  openCount,
-  notesOpen,
-  wordCount,
-  wordsOpen,
-  status,
-  speechNote,
-  onPrefs,
-  onToggleNotes,
-  onToggleWords,
-  onReadMode,
-  space,
-  spaces,
-  pendingSpaceId,
-  onSwitchSpace,
-  onAddSpace,
-  codexSnapshot,
-  codexControlBusy,
-  codexOpen,
-  onCodex,
-  onCodexStop,
-  onCodexTakeover,
-  onSpaces
-}: {
-  doc: Doc | null
-  prefs: Preferences
-  sidebarVisible: boolean
-  onToggleSidebar: () => void
-  onSettings: () => void
-  openCount: number
-  notesOpen: boolean
-  wordCount: number
-  wordsOpen: boolean
-  status: string
-  speechNote: string
-  onPrefs: (patch: Partial<Preferences>) => void
-  onToggleNotes: () => void
-  onToggleWords: () => void
-  onReadMode: (mode: ReadMode) => void
-  space?: SpaceSummary
-  spaces: SpaceSummary[]
-  pendingSpaceId?: string
-  onSwitchSpace: (id: string) => Promise<void>
-  onAddSpace: () => Promise<void>
-  codexSnapshot: CodexTaskSnapshot | null
-  codexControlBusy: boolean
-  codexOpen: boolean
-  onCodex: () => void
-  onCodexStop: () => void
-  onCodexTakeover: () => void
-  onSpaces: () => void
-}) {
-  const tr = useT()
-  const source = useReadingLanguage('source')
-  const translation = useReadingLanguage('zh')
-  const modes: {mode: ReadMode; label: string; title: string}[] = [
-    { mode: 'source', label: source.label, title: tr('readLanguageTitle', { language: source.label, key: 1 }) },
-    { mode: 'zh', label: translation.label, title: tr('readLanguageTitle', { language: translation.label, key: 2 }) },
-    { mode: 'bilingual', label: tr('readBoth'), title: tr('readBothTitle') }
-  ]
-  const busy = status || speechNote
-  const preparing = status === 'updating' || speechNote === 'preparing' || speechNote === 'prepare' || speechNote.startsWith('download:')
-  const busyLabel = status === 'updating' ? tr('updating') : speechText(prefs.ui ?? 'en', speechNote)
-  const taskPhase = codexSnapshot?.task?.phase ?? space?.codexTask?.phase
-  const taskActive = !!taskPhase && ['starting', 'running', 'waiting-approval', 'waiting-input', 'stopping'].includes(taskPhase)
-  const taskLabel = taskPhase ? codexPhaseLabel(taskPhase, prefs.ui ?? 'en') : ''
-  return (
-    <div className="topbar">
-      <div className="topbar-heading">
-        {!sidebarVisible && <span className="pad" />}
-        <span className="title" title={doc?.source.title}>{doc?.source.title ?? (prefs.ui === 'zh' ? '选择一篇文章开始阅读' : 'Choose an article to read')}</span>
-        <SpaceSwitcher ui={prefs.ui ?? 'en'} spaces={spaces} activeSpaceId={space?.id ?? null} pendingId={pendingSpaceId}
-          onSwitch={onSwitchSpace} onAdd={onAddSpace} onManage={onSpaces} />
-      </div>
-      <div className={`topbar-actions${taskActive ? ' has-codex-task' : ''}`} inert={!!pendingSpaceId}>
-      <button className="btn icon ghost" title={sidebarVisible ? tr('collapseSidebar') : tr('expandSidebar')} aria-label={sidebarVisible ? tr('collapseSidebar') : tr('expandSidebar')} onClick={onToggleSidebar}>
-        {sidebarVisible ? <PanelLeft size={16} /> : <PanelRight size={16} />}
-      </button>
-      <div className="read-modes" role="group" aria-label={tr('readingMode')}>
-        {modes.map(({ mode, label, title }, index) => {
-          const selected = prefs.mode === mode
-          return (
-            <button type="button" key={mode} aria-pressed={selected} aria-keyshortcuts={String(index + 1)}
-              disabled={!doc && mode !== 'source'} onClick={() => onReadMode(mode)} title={title}>
-              <span className="mode-name">{label}</span>
-            </button>
-          )
-        })}
-      </div>
-      <button className={`btn ghost panel-toggle ${notesOpen ? 'active' : ''}`} onClick={onToggleNotes} title={tr('notes')} aria-label={tr('notes')} aria-expanded={notesOpen}>
-        {openCount > 0 ? <MessageSquareText size={16} /> : <MessageSquarePlus size={16} />}
-        <span className="control-label">{tr('notes')}</span>
-        {openCount > 0 && <span className="control-count">{openCount}</span>}
-      </button>
-      <span className="spacer" />
-      {busy ? (
-        <span className="status-pill" role="status" title={busyLabel}>
-          {preparing && <Loader2 className="spin" size={13} />} {busyLabel}
-        </span>
-      ) : null}
-      <div className="codex-toolbar" data-phase={taskPhase}>
-        <button className={`btn ghost space-ai-entry${codexOpen ? ' active' : ''}`} disabled={!space || !!pendingSpaceId} onClick={onCodex}
-          aria-expanded={codexOpen} aria-label={`Codex${taskLabel ? ` · ${taskLabel}` : ''}`} title={taskLabel ? `Codex · ${taskLabel}` : prefs.ui === 'zh' ? '选择 AI 任务引擎，或复制空间说明' : 'Choose an AI task engine, or copy space instructions'}>
-          {taskActive ? <Loader2 size={14} className={taskPhase === 'running' || taskPhase === 'starting' || taskPhase === 'stopping' ? 'spin' : ''} /> : <Sparkles size={15} />}<span>{taskLabel || (prefs.ui === 'zh' ? '交给 AI' : 'Give to AI')}</span>
-        </button>
-        {taskActive && <>
-          <button className="btn icon ghost codex-takeover" disabled={codexControlBusy || taskPhase === 'stopping'} onClick={onCodexTakeover} title={prefs.ui === 'zh' ? '我来接管：先停止任务，再由我操作' : 'Take over: stop the task, then make your own changes'} aria-label={prefs.ui === 'zh' ? '我来接管' : 'Take over'}><Hand size={15} /></button>
-          <button className="btn icon ghost codex-stop" disabled={codexControlBusy || taskPhase === 'stopping'} onClick={onCodexStop} title={prefs.ui === 'zh' ? '停止任务' : 'Stop task'} aria-label={prefs.ui === 'zh' ? '停止任务' : 'Stop task'}><Square size={13} /></button>
-        </>}
-      </div>
-      <div className="reader-tools">
-        <ReadingOptions fontSize={prefs.fontSize} onChange={(fontSize) => onPrefs({ fontSize })} bilingualLayout={prefs.bilingualLayout} onLayout={bilingualLayout => onPrefs({ bilingualLayout })} />
-        <button className={`btn icon ghost ${wordsOpen ? 'active' : ''}`} onClick={onToggleWords} title={`${tr('words')}${wordCount > 0 ? ` · ${wordCount}` : ''}`} aria-label={tr('words')} aria-expanded={wordsOpen}>
-          <Languages size={16} />
-        </button>
-        <button className="btn icon ghost" title={tr('settings')} aria-label={tr('settings')} onClick={onSettings}>
-          <Settings size={16} />
-        </button>
-      </div>
-      </div>
-    </div>
-  )
-}
-
-/* ---------- Reader ---------- */
-
-function reviewIssueMessage(doc: Doc, ui: UiLang) {
-  if (!doc.reviewIssue || doc.reviewIssue === 'missing') return t(ui, 'notesFileMissing')
-  if (doc.reviewIssue === 'corrupt') return ui === 'zh'
-    ? doc.notesMissing ? '批注文件损坏，当前显示的是备份。恢复时会保留损坏原件。' : '批注文件或备份无法读取，原文件已保留。请检查文件后再保存。'
-    : doc.notesMissing ? 'The review file is damaged. Your backup is shown below. The damaged original will be preserved when restoring.' : 'The review file or backup cannot be read. The original is preserved. Check the files before saving.'
-  if (doc.reviewIssue === 'unsafe') return errorText(ui, 'REVIEW_PATH_UNSAFE', 'noteSaveFailed')
-  if (doc.reviewIssue === 'legacy-corrupt') return errorText(ui, 'REVIEW_LEGACY_CORRUPT', 'noteSaveFailed')
-  if (doc.reviewIssue === 'backup-unavailable') return ui === 'zh' ? '备份暂时无法保存，已有批注仍可查看。请检查应用数据目录权限后重试。' : 'The backup could not be saved. Existing notes are still visible. Check access to the app data folder and try again.'
-  return ui === 'zh' ? '批注数据暂时无法读取，原文件未改动。请检查文件权限，或稍后重新打开文章。' : 'Review data is temporarily unavailable. The original files are unchanged. Check file access or reopen the article shortly.'
-}
-
-function Reader({
-  doc,
-  mode,
-  layout,
-  showZh,
-  aligned,
-  pairing,
-  onCheckPairing,
-  flash,
-  notes,
-  speaking,
-  onImage,
-  onSpeak,
-  onSelect,
-  onAnnotate,
-  onTranslate,
-  onWord,
-  onUpdateTranslation,
-  knownWords,
-  activeWord,
-  restoring,
-  onRestore,
-  onRevealLegacy,
-  onCloseDocument,
-  onAssociated
-}: {
-  doc: Doc
-  mode: ReadMode
-  layout: BilingualLayout
-  showZh: boolean
-  aligned: ReturnType<typeof alignBlocks> | null
-  pairing: ReturnType<typeof inspectPairing> | null
-  onCheckPairing: () => void
-  flash: Set<string>
-  notes: Note[]
-  speaking: { key: string; paused: boolean; preparing: boolean } | null
-  onImage: (src: string) => void
-  onSpeak: (block: Block, lang: 'source' | 'zh') => void
-  onSelect: (block: Block, quote: string, lang: 'source' | 'zh', rect: DOMRect, sentence?: string, quoteAnchor?: QuoteAnchor) => void
-  onAnnotate: (block: Block, lang: 'source' | 'zh') => void
-  onTranslate: (block: Block, lang: 'source' | 'zh') => void
-  onUpdateTranslation: (block:Block, mode:'retranslate'|'polish') => void
-  onWord: (block: Block, word: string, rect: DOMRect, sentence?: string, occurrence?: string) => void
-  knownWords: Set<string>
-  activeWord: string | null
-  restoring: boolean
-  onRestore: () => void
-  onRevealLegacy: () => void
-  onCloseDocument: () => void
-  onAssociated: (result: NotesResult, sourcePath: string) => void
-}) {
-  const tr = useT()
-  const ui = useUi()
-  const source = useReadingLanguage('source')
-  const translation = useReadingLanguage('zh')
-  const englishTools = supportsEnglishTools(source.tag)
-  const wide = mode === 'bilingual'
-  const readerRef = useRef<HTMLDivElement>(null)
-  const [hasTextSelection, setHasTextSelection] = useState(false)
-  const [revealAll, setRevealAll] = useState(false)
-  useEffect(() => {
-    if (layout !== 'reveal' || mode !== 'bilingual') return
-    const reveal = (event: KeyboardEvent) => {
-      if (!event.altKey || event.code !== 'KeyT' || (event.target as HTMLElement).closest('input,textarea,select,[contenteditable=true],dialog')) return
-      event.preventDefault(); setRevealAll(value => !value)
-    }
-    window.addEventListener('keydown', reveal)
-    return () => window.removeEventListener('keydown', reveal)
-  }, [layout, mode])
-  useEffect(() => {
-    const update = () => {
-      const selection = window.getSelection()
-      setHasTextSelection(!!selection && !selection.isCollapsed && !!readerRef.current?.contains(selection.anchorNode))
-    }
-    document.addEventListener('selectionchange', update)
-    return () => document.removeEventListener('selectionchange', update)
-  }, [])
-  const primary = showZh && doc.zh ? doc.zh : doc.source
-  const warnings = mode === 'source' ? doc.source.warnings : mode === 'zh' ? doc.zh?.warnings ?? [] : [...doc.source.warnings, ...(doc.zh?.warnings ?? [])]
-
-  const onMouseUp = (block: Block, lang: 'source' | 'zh') => {
-    const sel = window.getSelection()
-    const quote = sel?.toString().trim() ?? ''
-    if (!quote || !sel || sel.rangeCount === 0) return
-    const anchor = nodeEl(sel.anchorNode)?.closest('[data-key]')
-    const focus = nodeEl(sel.focusNode)?.closest('[data-key]')
-    if (!anchor || anchor !== focus || anchor.getAttribute('data-key') !== block.key) return
-    const range = sel.getRangeAt(0)
-    const captured = quoteSelectionForRange(block, anchor, range)
-    onSelect(block, captured?.quote ?? quote, lang, range.getBoundingClientRect(), sentenceForRange(range), captured?.quoteAnchor)
-  }
-
-  const render = (block: Block, lang: 'source' | 'zh') => (
-    <div key={`${lang}:${block.key}`} lang={lang === 'source' ? source.tag ?? 'und' : translation.tag ?? 'und'} onMouseUp={() => onMouseUp(block, lang)}>
-      <BlockView
-        block={block}
-        dir={lang === 'zh' ? doc.zhDir ?? doc.dir : doc.dir}
-        version={doc.assetVersion}
-        lang={lang}
-        notes={notes}
-        flash={flash.has(`${lang}:${block.key}`)}
-        speaking={lang === 'source' && speaking?.key === block.key}
-        paused={speaking?.paused ?? false}
-        preparing={speaking?.preparing ?? false}
-        onImage={onImage}
-        onSpeak={lang === 'source' && englishTools ? (b) => onSpeak(b, lang) : undefined}
-        onAnnotate={(b) => onAnnotate(b, lang)}
-        onTranslate={(b) => onTranslate(b, lang)}
-        onRetranslate={lang === 'zh' ? b => onUpdateTranslation(b, 'retranslate') : undefined}
-        onPolish={lang === 'zh' ? b => onUpdateTranslation(b, 'polish') : undefined}
-        learn={
-          lang === 'source' && englishTools
-            ? { known: knownWords, active: activeWord, onWord: (word, rect, sentence, occurrence) => onWord(block, word, rect, sentence, occurrence) }
-            : undefined
-        }
-      />
-    </div>
-  )
-
-  return (
-    <div ref={readerRef} className={`reader ${wide ? 'wide' : ''}${hasTextSelection ? ' has-text-selection' : ''}`}>
-      {doc.missing && <div className="banner source-missing-banner" role="status">
-        <FileText size={15} aria-hidden="true" />
-        <span>{ui === 'zh' ? '原文件已移走或无法读取。当前显示缓存正文。' : 'The source file is missing or unreadable. This is the last loaded text.'}</span>
-        <button className="btn small ghost" onClick={() => void window.api.pickFile()}>{ui === 'zh' ? '重新选择文件' : 'Choose a file'}</button>
-        <button className="btn small ghost" onClick={onCloseDocument}>{ui === 'zh' ? '关闭文章' : 'Close article'}</button>
-      </div>}
-      <DocHeader doc={doc} mode={mode} />
-      {mode === 'bilingual' && pairing && <PairingStatus report={pairing} ui={ui} onCheck={onCheckPairing} />}
-      <ReviewAssociation sourcePath={doc.sourcePath} documentId={doc.documentId}
-        eligible={!doc.missing && !doc.notesMissing && !doc.reviewIssue && notes.length === 0 && doc.words.length === 0}
-        onAssociated={onAssociated} />
-      {mode !== 'bilingual' && warnings.length > 0 && (
-        <div className={`banner ${wide ? 'wide' : ''}`}>
-          <Sparkles size={14} /> {warningText(ui, warnings[0])}
-        </div>
-      )}
-      {(doc.reviewIssue || doc.notesMissing) && (
-        <div className={`banner review-banner ${wide ? 'wide' : ''}`} role="status">
-          <Undo2 size={14} aria-hidden="true" />
-          <span>{reviewIssueMessage(doc, ui)}</span>
-          {doc.notesMissing && <button className="btn small ghost" disabled={restoring} onClick={onRestore}>{tr(restoring ? 'restoringReview' : 'restoreReview')}</button>}
-        </div>
-      )}
-      {!!doc.legacyUnassigned && (
-        <div className={`banner review-banner ${wide ? 'wide' : ''}`} role="status">
-          <span>{tr('legacyReviewNotice', { n: doc.legacyUnassigned })}</span>
-          <button className="btn small ghost" onClick={onRevealLegacy}>{tr('revealLegacyReview')}</button>
-        </div>
-      )}
-
-      {mode === 'bilingual' && aligned && !aligned.independent ? (
-        <div className={`pairs prose layout-${layout}`}>
-          {aligned.rows.map((row) => (
-            <div className="pair" key={row.key} data-alignment={row.alignment} title={row.alignment === 'structural' ? (ui === 'zh' ? '智能结构对齐 · 尚未锁定' : 'Structurally inferred · not locked') : undefined}>
-              {row.source ? render(row.source, 'source') : <div className="blk missing">{tr('missingLanguage', { language: source.label })}</div>}
-              {row.zh ? layout === 'reveal' ? <RevealTranslation revealAll={revealAll} label={ui === 'zh' ? '显示译文 · Alt+T' : 'Reveal translation · Alt+T'}>{render(row.zh, 'zh')}</RevealTranslation> : render(row.zh, 'zh') : <div className="blk missing">{tr('missingLanguage', { language: translation.label })}</div>}
-            </div>
-          ))}
-        </div>
-      ) : mode === 'bilingual' && doc.zh ? (
-        <BilingualColumns key={doc.sourcePath} ui={ui} sourceLabel={source.label} translationLabel={translation.label}
-          source={doc.source.blocks.map(block => render(block, 'source'))} translation={doc.zh.blocks.map(block => render(block, 'zh'))} />
-      ) : (
-        <div className="prose">{primary.blocks.map((block) => render(block, showZh ? 'zh' : 'source'))}</div>
-      )}
-    </div>
-  )
-}
-
-function DocHeader({ doc, mode }: { doc: Doc; mode: ReadMode }) {
-  const tr = useT()
-  const parsed = mode === 'zh' && doc.zh ? doc.zh : doc.source
-  if (mode === 'bilingual' && doc.zh) {
-    const hasMetadata = [doc.source, doc.zh].some(value => value.seo.title || value.seo.description || !value.blocks.some(block => block.kind === 'heading' && block.depth === 0))
-    if (!hasMetadata) return null
-    return <div className="doc-header bilingual-metadata">{[doc.source, doc.zh].map((value, index) => <div key={index} lang={index ? 'zh' : undefined}>
-      {!value.blocks.some(block => block.kind === 'heading' && block.depth === 0) && <h1>{value.title}</h1>}
-      <div className="seo">{value.seo.title && <div className="row"><span className="k">{tr('seoTitle')}</span><span>{value.seo.title}</span></div>}
-      {value.seo.description && <div className="row"><span className="k">{tr('seoDescription')}</span><span>{value.seo.description}</span></div>}</div>
-    </div>)}</div>
-  }
-  const seo = parsed.seo
-  const hasBodyTitle = parsed.blocks.some((block) => block.kind === 'heading' && block.depth === 0)
-  if (hasBodyTitle && !seo.title && !seo.description) return null
-  return (
-    <div className="doc-header">
-      {!hasBodyTitle && <h1>{parsed.title}</h1>}
-      {(seo.title || seo.description) && (
-        <div className="seo">
-          {seo.title && (
-            <div className="row">
-              <span className="k">{tr('seoTitle')}</span>
-              <span>{seo.title}</span>
-            </div>
-          )}
-          {seo.description && (
-            <div className="row">
-              <span className="k">{tr('seoDescription')}</span>
-              <span>{seo.description}</span>
-            </div>
-          )}
-        </div>
-      )}
-    </div>
-  )
-}
-
-function WordsPanel({
-  words,
-  onListen,
-  onDelete,
-  onClose
-}: {
-  words: LearnedWord[]
-  onListen: (item?: LearnedWord) => void
-  onDelete: (id: string) => void
-  onClose: () => void
-}) {
-  const tr = useT()
-  return (
-    <aside className="notes">
-      <div className="notes-head">
-        {tr('words')}
-        <div style={{ flex: 1 }} />
-        <button className="btn small ghost" disabled={words.length === 0} onClick={() => onListen()}>
-          <Volume2 size={14} /> {tr('listenWords')}
-        </button>
-        <button className="btn icon ghost" onClick={onClose}>
-          <X size={16} />
-        </button>
-      </div>
-      <div className="notes-scroll">
-        {words.length === 0 && <p className="empty-notes">{tr('wordsEmpty')}</p>}
-        {words.map((item) => (
-          <div key={item.id} className="note">
-            <button className="quote" onClick={() => onListen(item)}>
-              {item.word}
-            </button>
-            <div className="comment">{item.meaning}</div>
-            <div className="foot">
-              <span className="chip">{tr('savedHere')}</span>
-              <div className="spacer" />
-              <button className="btn small ghost" onClick={() => onDelete(item.id)} title={tr('delete')}>
-                <Trash size={13} />
-              </button>
-            </div>
-          </div>
-        ))}
-      </div>
-    </aside>
-  )
-}
-
-/* ---------- Selection popover ---------- */
-
-function SelectionPopover({
-  pop,
-  comment,
-  onComment,
-  draftPersisted,
-  noteSaving,
-  noteError,
-  onDiscardDraft,
-  hasKey,
-  onTranslate,
-  onDetail,
-  onAnnotate,
-  onSpeak,
-  onSaveNote,
-  onClose,
-  onSettings,
-  onRestore,
-  restoring
-}: {
-  pop: Popover
-  comment: string
-  onComment: (comment: string) => void
-  draftPersisted: boolean
-  noteSaving: boolean
-  noteError: string
-  onDiscardDraft: () => void
-  hasKey: boolean
-  onTranslate: () => void
-  onDetail: () => void
-  onAnnotate: () => void
-  onSpeak: () => void
-  onSaveNote: (comment: string) => void
-  onClose: () => void
-  onSettings: () => void
-  onRestore?: () => void
-  restoring?: boolean
-}) {
-  const tr = useT()
-  const { tag } = useReadingLanguage(pop.lang)
-  const ref = useRef<HTMLDivElement>(null)
-  const [position, setPosition] = useState({ left: 12, top: 64 })
-  const closeRef = useRef(onClose)
-  closeRef.current = onClose
-
-  useLayoutEffect(() => {
-    const element = ref.current
-    if (!element) return
-    const place = () => {
-      const size = element.getBoundingClientRect()
-      const anchor = pop.anchor ?? { left: pop.x - size.width / 2, right: pop.x, top: pop.y - 8, bottom: pop.y - 8 }
-      const top = (document.querySelector('.topbar')?.getBoundingClientRect().bottom ?? 0) + 8
-      const occupied: SelectionRect[] = []
-      if (pop.mode === 'menu') {
-        for (const text of document.querySelectorAll('.reader .text, .reader pre, .reader table, .reader img')) {
-          const bounds = text.getBoundingClientRect()
-          if (bounds.bottom < top || bounds.top > window.innerHeight) continue
-          if (text.matches('.text')) {
-            const range = document.createRange()
-            range.selectNodeContents(text)
-            occupied.push(...Array.from(range.getClientRects()))
-          } else occupied.push(bounds)
-        }
-      }
-      const next = selectionPosition(anchor, size, { width: window.innerWidth, height: window.innerHeight, top }, occupied)
-      setPosition((current) => current.left === next.left && current.top === next.top ? current : next)
-    }
-    place()
-    const previous = document.activeElement as HTMLElement | null
-    if (pop.keyboard) element.querySelector<HTMLButtonElement>('button')?.focus({ preventScroll: true })
-    const observer = new ResizeObserver(place)
-    observer.observe(element)
-    const onDown = (event: PointerEvent) => {
-      if (!element.contains(event.target as Node)) closeRef.current()
-    }
-    const onScroll = (event: Event) => {
-      if (pop.mode === 'menu' && !element.contains(event.target as Node)) closeRef.current()
-    }
-    const onResize = () => pop.mode === 'menu' ? closeRef.current() : place()
-    document.addEventListener('pointerdown', onDown)
-    window.addEventListener('scroll', onScroll, true)
-    window.addEventListener('resize', onResize)
-    return () => {
-      const focusInside = element.contains(document.activeElement)
-      observer.disconnect()
-      if (pop.keyboard && focusInside && previous?.isConnected) previous.focus({ preventScroll: true })
-      document.removeEventListener('pointerdown', onDown)
-      window.removeEventListener('scroll', onScroll, true)
-      window.removeEventListener('resize', onResize)
-    }
-  }, [pop.x, pop.y, pop.anchor, pop.mode, pop.keyboard])
-
-  return (
-    <div className={`pop selection-popover${pop.mode === 'menu' ? ' selection-menu' : ''}`} ref={ref}
-      style={{ ...position, width: pop.mode === 'menu' ? 'max-content' : 340, maxWidth: 'calc(100vw - 24px)', maxHeight: 'calc(100vh - 84px)', overflowY: 'auto' }}
-      role="dialog" aria-label={pop.mode === 'note' ? tr('annotate') : tr('glossTitle')}>
-      {pop.mode === 'menu' && (
-        <div className="actions only">
-          {isLatin(pop.quote) && (
-            <button className="btn small ghost" onMouseDown={(e) => e.preventDefault()} onClick={onTranslate}>
-              <Languages size={14} /> {tr('translate')}
-            </button>
-          )}
-          {supportsEnglishTools(tag) && isLatin(pop.quote) && (
-            <button className="btn small ghost" onMouseDown={(e) => e.preventDefault()} onClick={onSpeak}>
-              <Volume2 size={14} /> {tr('speak')}
-            </button>
-          )}
-          <button className="btn small ghost" onMouseDown={(e) => e.preventDefault()} onClick={onAnnotate}>
-            <MessageSquarePlus size={14} /> {tr('annotate')}
-          </button>
-        </div>
-      )}
-
-      {pop.mode === 'gloss' && (
-        <>
-          <div className="quoted">{pop.quote}</div>
-          <div className="body">
-            {pop.gloss === 'NO_KEY' ? (
-              <div>
-                <div className="head">
-                  <Languages size={13} /> {tr('needKey')}
-                </div>
-                {tr('needKeyBody')}
-                <button className="more" onClick={onSettings}>{tr('goSettings')}</button>
-              </div>
-            ) : (
-              <>
-                <div className="head">
-                  <Languages size={13} /> {tr('glossTitle')}
-                </div>
-                {pop.loading ? (
-                  <span className="chip">
-                    <Loader2 className="spin" size={12} /> {tr('translating')}
-                  </span>
-                ) : (
-                  <div style={{ whiteSpace: 'pre-wrap' }}>{pop.gloss}</div>
-                )}
-                {pop.detail && <div style={{ whiteSpace: 'pre-wrap', marginTop: 10, paddingTop: 10, borderTop: '1px solid var(--line)' }}>{pop.detail}</div>}
-                {!pop.detail && !pop.loading && pop.gloss && hasKey && (
-                  <button className="more" disabled={pop.busy} onClick={onDetail}>{pop.busy ? tr('explaining') : tr('explainMore')}</button>
-                )}
-                <div style={{ marginTop: 12, display: 'flex', gap: 6 }}>
-                  <button className="btn small ghost" onClick={onAnnotate}>
-                    <MessageSquarePlus size={13} /> {tr('toNote')}
-                  </button>
-                </div>
-              </>
-            )}
-          </div>
-        </>
-      )}
-
-      {pop.mode === 'note' && (
-        <>
-          <div className="quoted">{pop.quote}</div>
-          <div className="note-form">
-            <textarea
-              autoFocus
-              value={comment}
-              aria-label={tr('notePlaceholder')}
-              disabled={noteSaving}
-              placeholder={tr('notePlaceholder')}
-              onChange={(e) => onComment(e.target.value)}
-              onKeyDown={(e) => {
-                if ((e.metaKey || e.ctrlKey) && e.key === 'Enter') {
-                  e.preventDefault()
-                  if (!noteSaving) onSaveNote(comment)
-                }
-              }}
-            />
-            {comment && <p className="draft-hint">{tr(draftPersisted ? 'draftKept' : 'draftSessionOnly')}</p>}
-            {noteError && <p className="note-error" role="alert">{noteError}</p>}
-            {noteError && onRestore && <button className="btn small ghost" disabled={restoring} onClick={onRestore}>{tr(restoring ? 'restoringReview' : 'restoreReview')}</button>}
-            <div className="row">
-              {comment && (
-                <button className="btn small ghost" onClick={onDiscardDraft} disabled={noteSaving}>
-                  {tr('discardDraft')}
-                </button>
-              )}
-              <button className="btn small ghost" onClick={onClose}>
-                {tr('close')}
-              </button>
-              <button className="btn small primary" disabled={noteSaving || !comment.trim()} onClick={() => onSaveNote(comment)}>
-                {tr(noteSaving ? 'savingNote' : 'saveNote')}
-              </button>
-            </div>
-          </div>
-        </>
-      )}
-    </div>
-  )
 }
 
 /* ---------- Welcome ---------- */
@@ -2407,11 +1783,6 @@ function pathInSpace(path: string, root: string) {
   return normalize(path).startsWith(normalize(root) + '/')
 }
 
-function nodeEl(node: Node | null): HTMLElement | null {
-  if (!node) return null
-  return node.nodeType === Node.ELEMENT_NODE ? (node as HTMLElement) : node.parentElement
-}
-
 function currentSelectionRect() {
   const sel = window.getSelection()
   if (!sel || sel.rangeCount === 0 || sel.isCollapsed) return null
@@ -2432,3 +1803,5 @@ function fileTitle(path: string) {
 function cssEscape(value: string) {
   return typeof CSS !== 'undefined' && CSS.escape ? CSS.escape(value) : value.replace(/["\\]/g, '\\$&')
 }
+
+function relativeInRoot(root: string, path: string) { return path.replaceAll('\\','/').slice(root.replaceAll('\\','/').replace(/\/$/,'').length + 1) }

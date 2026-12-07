@@ -6,6 +6,7 @@ import remarkParse from 'remark-parse'
 import remarkGfm from 'remark-gfm'
 import { parseDocument } from '../shared/markdown'
 import { translationContentHash, createTranslationAlignment, blockContentFingerprint, alignTranslatedBlocks, inspectTranslationAlignment } from '../shared/translation-alignment'
+import { translationBaseline } from '../shared/translation-provenance'
 import { createMarkdownBatches, markdownBodyStart, applyMarkdownResults, parseMarkdownResult, validateMarkdownResult, markdownTranslationMessages, assertTranslationStructure, type MarkdownBatch, type MarkdownTranslation } from '../shared/translation-markdown'
 import type { TranslationPreview, TranslationUpdateInput } from '../shared/translation-update'
 import { createDocumentTransaction, type DocumentSnapshot } from './document-transaction'
@@ -138,7 +139,7 @@ export function createDocumentTranslator(options: Options) {
   async function inspect(sourcePath: string): Promise<TranslationInfo> {
     await requireAllowed(sourcePath)
     if (!translationPath(sourcePath)) return {
-      sourcePath, targetPath: '', hasTranslation: false, canTranslate: false, reason: 'unsupported', task: null
+      sourcePath, targetPath: '', hasTranslation: false, canTranslate: false, reason: 'unsupported', task: null, hasSyncBaseline: false
     }
     const targetPath = await getTargetPath(sourcePath)
     await requireAllowed(targetPath)
@@ -154,8 +155,11 @@ export function createDocumentTranslator(options: Options) {
       else if (saved.phase === 'complete' && !hasTranslation) task = { ...task!, phase: 'paused' }
     }
     const reason = targetExists ? 'target-exists' : targetPath === sourcePath ? 'chinese' : analysis.reason
-    const changedBlocks = hasTranslation ? countChanged(source, await readJSON(translationMetadataPath(sourcePath, 'alignment'))) : 0
-    return { sourcePath, targetPath, hasTranslation, canTranslate: !reason, reason, task, canSync: hasTranslation && changedBlocks > 0, changedBlocks }
+    const record = hasTranslation ? await readJSON(translationMetadataPath(sourcePath, 'alignment')) : null
+    const provenance = translationBaseline(record)
+    const hasSyncBaseline = !!provenance.sourceHash || provenance.pairs.length > 0 || Object.keys(provenance.metadataFingerprints).length > 0
+    const changedBlocks = hasTranslation ? countChanged(source, record) : 0
+    return { sourcePath, targetPath, hasTranslation, canTranslate: !reason, reason, task, canSync: hasTranslation && changedBlocks > 0, changedBlocks, hasSyncBaseline }
   }
 
   async function inspectAlignment(sourcePath: string): Promise<TranslationAlignmentInspection> {
@@ -340,17 +344,18 @@ export function createDocumentTranslator(options: Options) {
       const sourceDoc = parseDocument(sourceText, ''), targetDoc = parseDocument(targetText, '')
       let old: Record<string, any> | null = null
       try { if (alignmentFile.text) old = JSON.parse(alignmentFile.text) } catch { /* Structural pairing still supports a manually supplied translation. */ }
+      const provenance = translationBaseline(old)
       const map = old && Array.isArray(old.pairs) ? old as TranslationAlignment : null
       const rows = alignTranslatedBlocks(sourceDoc.blocks, targetDoc.blocks, sourceText, targetText, map).rows
       const sourceUnits = revisionUnits(sourceText), targetUnits = revisionUnits(targetText)
       const selected = input.mode === 'incremental'
-        ? sourceDoc.blocks.filter(block => !Array.isArray(old?.pairs) || old?.sourceHash !== translationContentHash(sourceText) && !old.pairs.some((pair: any) => pair.sourceFingerprint === blockContentFingerprint(block)))
+        ? sourceDoc.blocks.filter(block => provenance.sourceHash !== translationContentHash(sourceText) && !provenance.pairs.some(pair => pair.sourceFingerprint === blockContentFingerprint(block)))
         : sourceDoc.blocks.filter(block => input.sourceKey ? block.key === input.sourceKey : rows.some(row => row.source?.key === block.key && row.zh?.key === input.targetKey))
       if (input.mode !== 'incremental' && selected.length !== 1) throw new Error('ERR_TRANSLATION_BLOCK_MISSING')
       const selectedKeys = new Set(selected.map(block => block.key))
       const translatedSide = input.mode === 'polish' ? targetText : sourceText
       const workUnits = input.mode === 'polish' ? targetUnits.filter(unit => rows.some(row => row.zh?.key === unit.blockKey && !!row.source && selectedKeys.has(row.source.key))) : sourceUnits.filter(unit => selectedKeys.has(unit.blockKey))
-      const metadataIds = new Set(input.mode === 'incremental' ? createMarkdownBatches(sourceText).flatMap(batch => batch.segments).filter(segment => segment.kind === 'metadata' && old?.metadataFingerprints?.[segment.id] !== translationContentHash(segment.text)).map(segment => segment.id) : [])
+      const metadataIds = new Set(input.mode === 'incremental' ? createMarkdownBatches(sourceText).flatMap(batch => batch.segments).filter(segment => segment.kind === 'metadata' && provenance.metadataFingerprints[segment.id] !== translationContentHash(segment.text)).map(segment => segment.id) : [])
       const batches = createMarkdownBatches(translatedSide).map(batch => ({ ...batch, title: sourceDoc.title,
         segments: batch.segments.filter(segment => segment.kind === 'metadata' ? metadataIds.has(segment.id) : workUnits.some(unit => segment.start >= unit.start && segment.end <= unit.end)) })).filter(batch => batch.segments.length)
       const results: Array<TranslationResult | null> = batches.map(() => null)
@@ -401,13 +406,13 @@ export function createDocumentTranslator(options: Options) {
           changes.push({ sourceKey: block.key, targetKey: null, source: block.source, before: '', after: text })
         }
       }
-      if (input.mode === 'incremental' && Array.isArray(old?.pairs)) {
+      if (input.mode === 'incremental' && provenance.pairs.length) {
         let deleted = 0
         const reassigned = new Set(rows.filter(row => row.source && row.zh).map(row => row.zh!.key))
-        for (const pair of old.pairs as TranslationAlignment['pairs']) {
+        for (const pair of provenance.pairs) {
           if (!pair.sourceFingerprint || !pair.targetFingerprint || sourceDoc.blocks.some(block => blockContentFingerprint(block) === pair.sourceFingerprint)) continue
           const candidates = targetDoc.blocks.filter(block => blockContentFingerprint(block) === pair.targetFingerprint)
-          if (candidates.length !== 1 || reassigned.has(candidates[0].key) || old.pairs.filter((item: TranslationAlignment['pairs'][number]) => item.targetFingerprint === pair.targetFingerprint).length !== 1) continue
+          if (candidates.length !== 1 || reassigned.has(candidates[0].key) || provenance.pairs.filter(item => item.targetFingerprint === pair.targetFingerprint).length !== 1) continue
           const removed = candidates[0], unit = targetUnits.find(unit => unit.blockKey === removed.key)
           if (!unit) continue
           let start = unit.start
@@ -419,7 +424,7 @@ export function createDocumentTranslator(options: Options) {
           replacements.push({ start, end: unit.end, text: '' })
           changes.push({ sourceKey: pair.sourceKey, targetKey: removed.key, source: '', before: unit.markdown, after: '' })
         }
-        if (old.pairs.length - sourceDoc.blocks.length > deleted) throw new Error('ERR_TRANSLATION_ALIGNMENT_REQUIRED')
+        if (provenance.pairs.length - sourceDoc.blocks.length > deleted) throw new Error('ERR_TRANSLATION_ALIGNMENT_REQUIRED')
       }
       let after = targetText
       // Equal-position insertions are reversed so their final order follows the source.
@@ -442,16 +447,26 @@ export function createDocumentTranslator(options: Options) {
       const value: TranslationPreview = { id: randomUUID(), sourcePath, targetPath, mode: input.mode, changes,
         summary: changes.length ? `${changes.length} paragraphs ready for review` : 'Translation is up to date' }
       const alignmentAfter = createTranslationAlignment(sourceText, after)
-      // A one-paragraph refresh cannot mark other pending source edits as translated.
-      if (input.mode !== 'incremental' && old?.sourceHash !== translationContentHash(sourceText)) {
-        alignmentAfter.sourceHash = old?.sourceHash ?? ''
-        alignmentAfter.pairs = alignmentAfter.pairs.map(pair => {
-          if (selectedKeys.has(pair.sourceKey)) return pair
-          const previous = old?.pairs?.find((item: TranslationAlignment['pairs'][number]) => item.sourceKey === pair.sourceKey || item.targetKey === rows.find(row => row.source?.key === pair.sourceKey)?.zh?.key)
-          return { ...pair, sourceFingerprint: previous?.sourceFingerprint ?? 'pending' }
-        })
+      const metadataAfter = input.mode === 'incremental' ? metadataFingerprints(sourceText) : provenance.metadataFingerprints
+      if (input.mode === 'incremental') {
+        alignmentAfter.translationBaseline = translationBaseline({ ...alignmentAfter, metadataFingerprints: metadataAfter })
+      } else {
+        // Alignment describes today's layout. Translation provenance advances only
+        // for the requested translation, never for unrelated source edits.
+        const pairs = provenance.pairs.map(pair => ({ ...pair }))
+        for (const updated of alignmentAfter.pairs.filter(pair => selectedKeys.has(pair.sourceKey))) {
+          const priorTargetKey = rows.find(row => row.source?.key === updated.sourceKey)?.zh?.key
+          const index = pairs.findIndex(pair => pair.sourceKey === updated.sourceKey || pair.targetKey === priorTargetKey)
+          if (input.mode === 'retranslate') {
+            if (index >= 0) pairs[index] = { ...updated }
+            else pairs.push({ ...updated })
+          } else if (index >= 0) {
+            // Polishing Chinese does not certify a newer source paragraph as translated.
+            pairs[index] = { ...pairs[index], targetKey: updated.targetKey, targetFingerprint: updated.targetFingerprint, targetIndex: updated.targetIndex }
+          }
+        }
+        alignmentAfter.translationBaseline = { sourceHash: input.mode === 'retranslate' ? '' : provenance.sourceHash, pairs, metadataFingerprints: metadataAfter }
       }
-      const metadataAfter = input.mode === 'incremental' ? metadataFingerprints(sourceText) : old?.metadataFingerprints ?? {}
       const plan: PreviewPlan = { preview: value, source, target, alignment: alignmentFile, association, after, alignmentAfter, metadataAfter }
       for (const [id, previous] of previews) if (previous.source.path === sourcePath) previews.delete(id)
       if (previews.size >= 20) previews.delete(previews.keys().next().value!)
@@ -587,7 +602,9 @@ async function publish(draft: Draft, text: string, alignment: TranslationAlignme
   try {
     await fs.writeFile(temporary, text, { flag: 'wx', mode: 0o600 })
     // The mapping may precede the document: loadAlignment rejects it until both hashes match.
-    await writeJSON(translationMetadataPath(draft.sourcePath, 'alignment'), { ...portablePaths(draft.sourcePath, draft.targetPath), ...alignment, sourceMetadataHash: draft.sourceMetadataHash, metadataFingerprints: draft.metadataFingerprints })
+    await writeJSON(translationMetadataPath(draft.sourcePath, 'alignment'), { ...portablePaths(draft.sourcePath, draft.targetPath), ...alignment,
+      translationBaseline: translationBaseline({ ...alignment, metadataFingerprints: draft.metadataFingerprints }),
+      sourceMetadataHash: draft.sourceMetadataHash, metadataFingerprints: draft.metadataFingerprints })
     await assertCurrent()
     // Linking a complete sibling file publishes atomically and cannot overwrite an existing target.
     await fs.link(temporary, draft.targetPath)
@@ -641,12 +658,13 @@ function metadataFingerprints(source: string): Record<string, string> {
 
 function countChanged(source: string, record: Record<string, any> | null): number {
   const blocks = parseDocument(source, '').blocks
-  if (record?.sourceHash === translationContentHash(source)) return 0
-  const pairs = Array.isArray(record?.pairs) ? record.pairs : []
+  const provenance = translationBaseline(record)
+  if (provenance.sourceHash === translationContentHash(source)) return 0
+  const pairs = provenance.pairs
   const changed = blocks.filter(block => !pairs.some((pair: any) => pair.sourceFingerprint === blockContentFingerprint(block))).length
   const removed = pairs.filter((pair: TranslationAlignment['pairs'][number]) => pair.sourceFingerprint && !blocks.some(block => blockContentFingerprint(block) === pair.sourceFingerprint)).length
   const currentMetadata = metadataFingerprints(source)
-  const metadataChanged = Object.entries(currentMetadata).some(([key, value]) => record?.metadataFingerprints?.[key] !== value)
+  const metadataChanged = Object.entries(currentMetadata).some(([key, value]) => provenance.metadataFingerprints[key] !== value)
   return Math.max(changed, removed) + (metadataChanged ? 1 : 0)
 }
 

@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto'
 import { AI_PRESETS, isLocalAIEndpoint } from '../shared/ai'
 import { requestChat, type AICredentials } from './ai-service'
 import type { DictionaryResult, WordExplanation } from '../shared/word-help'
+import { validWordExplanation, type WordHelpContext, type WordExplanationCacheEntry } from '../shared/word-cache'
 import usIpaData from './data/ipa-dict/en_US.txt?raw'
 import ukIpaData from './data/ipa-dict/en_UK.txt?raw'
 
@@ -13,6 +14,10 @@ type Options = {
   dictionaryTimeoutMs?: number
   explanationTimeoutMs?: number
   localLookup?: (word: string) => DictionaryResult | null
+  persistentCache?: {
+    read: (context: WordHelpContext, key: string) => Promise<WordExplanation | null>
+    write: (context: WordHelpContext, entry: WordExplanationCacheEntry) => Promise<void>
+  }
 }
 
 const IPA_SOURCE = 'https://github.com/open-dict-data/ipa-dict/tree/43c3570eb3553bdd19fccd2bd0091534889af023'
@@ -245,18 +250,23 @@ export function createWordHelpService(options: Options = {}) {
     try { return await request } finally { dictionaryPending.delete(word) }
   }
 
-  async function explainWord(input: string, sentence: string, detail: boolean, credentials: Credentials): Promise<WordExplanation> {
+  async function explainWord(input: string, sentence: string, detail: boolean, credentials: Credentials, document?: WordHelpContext): Promise<WordExplanation> {
     if (!credentials.key && !isLocalAIEndpoint(credentials.provider ?? 'openrouter', credentials.baseUrl ?? '')) throw new Error('NO_KEY')
     const word = text(input, 80)?.replaceAll('’', "'")
     const context = typeof sentence === 'string' && sentence.length <= 12000 ? sentence : undefined
     if (!word || !normalizedWord(word) || context === undefined || typeof detail !== 'boolean') return badExplanation()
     const configured: AICredentials = { ...credentials, provider: credentials.provider ?? 'openrouter', baseUrl: credentials.baseUrl ?? AI_PRESETS[credentials.provider ?? 'openrouter'].baseUrl }
-    const cacheKey = JSON.stringify([word, context, detail, configured.provider, configured.baseUrl, configured.protocol, configured.model, createHash('sha256').update(configured.key).digest('hex')])
-    const saved = cached(explanations, cacheKey)
+    const cacheKey = createHash('sha256').update(JSON.stringify([1, word, context, detail, configured.provider, configured.baseUrl, configured.protocol, configured.model, createHash('sha256').update(configured.key).digest('hex')])).digest('hex')
+    const memoryKey = `${cacheKey}:${document?.sourcePath ?? ''}`
+    const saved = cached(explanations, memoryKey)
     if (saved) return saved
-    const pending = explanationPending.get(cacheKey)
+    const pending = explanationPending.get(memoryKey)
     if (pending) return pending
     const request = (async () => {
+      if (document && options.persistentCache) {
+        const persisted = await options.persistentCache.read(document, cacheKey).catch(() => null)
+        if (validWordExplanation(persisted) && (!detail || persisted.usage || persisted.example || persisted.memoryHint)) return remember(explanations, memoryKey, persisted)
+      }
       let content: string
       try {
         content = await requestChat(configured, [
@@ -267,10 +277,14 @@ export function createWordHelpService(options: Options = {}) {
         if (error instanceof Error && error.message === 'ERR_BAD_RESPONSE') return badExplanation()
         throw error
       }
-      return remember(explanations, cacheKey, parseWordExplanation(content, detail))
+      const result = remember(explanations, memoryKey, parseWordExplanation(content, detail))
+      if (document && options.persistentCache) {
+        await options.persistentCache.write(document, { version: 1, key: cacheKey, word, sentence: context, detail, provider: configured.provider, model: configured.model, blockKey: document.blockKey, blockId: document.blockId, explanation: result, createdAt: new Date().toISOString() }).catch(() => undefined)
+      }
+      return result
     })()
-    explanationPending.set(cacheKey, request)
-    try { return await request } finally { explanationPending.delete(cacheKey) }
+    explanationPending.set(memoryKey, request)
+    try { return await request } finally { explanationPending.delete(memoryKey) }
   }
 
   return { lookupDictionary, explainWord }

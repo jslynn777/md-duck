@@ -2,7 +2,7 @@ import { promises as fs } from 'node:fs'
 import { randomUUID } from 'node:crypto'
 import { isAbsolute, join, resolve } from 'node:path'
 import type { AIMessage } from '../shared/ai'
-import { codexTaskIsActive, type CodexTask, type CodexTaskInput, type CodexApprovalResponse } from '../shared/codex-task'
+import { codexTaskIsActive, validTaskNoteIds, type CodexTask, type CodexTaskInput, type CodexApprovalResponse } from '../shared/codex-task'
 import { isSpaceAgentEngine, type SpaceAgentEngine, type SpaceAgentRunner, type SpaceAgentSnapshot } from '../shared/space-agent'
 import { normalizeSpaceArticlePath, validSpaceId } from '../shared/spaces'
 import { createCodexRunner, type CodexRunnerOptions } from './codex-runner'
@@ -87,7 +87,7 @@ function createRevisionAgentRunner(options: SpaceAgentRunnerOptions): SpaceAgent
     })()
   }
   function validTask(value: unknown): value is CodexTask {
-    return object(value) && typeof value.id === 'string' && value.id.length <= 200 && typeof value.root === 'string' && isAbsolute(value.root) &&
+    return object(value) && validTaskNoteIds(value.noteIds) && typeof value.id === 'string' && value.id.length <= 200 && typeof value.root === 'string' && isAbsolute(value.root) &&
       typeof value.prompt === 'string' && value.prompt.length <= 20_000 && typeof value.phase === 'string' && (terminalPhases.has(value.phase) || ['starting', 'running', 'waiting-approval', 'waiting-input', 'stopping'].includes(value.phase)) &&
       typeof value.activity === 'string' && typeof value.startedAt === 'string' && typeof value.updatedAt === 'string' &&
       Array.isArray(value.messages) && value.messages.length <= 100 && value.messages.every((m: unknown) => object(m) && typeof m.id === 'string' && typeof m.text === 'string' && m.text.length <= 20_000 && typeof m.at === 'string' && ['assistant', 'command', 'file-change', 'status'].includes(m.kind)) &&
@@ -127,7 +127,7 @@ function createRevisionAgentRunner(options: SpaceAgentRunnerOptions): SpaceAgent
     if (disposed) throw Error('ERR_AGENT_CLOSED')
     if (active()) throw Error('ERR_AGENT_BUSY')
     if (storageBlocked) throw Error('ERR_AGENT_STORAGE')
-    if (!object(input) || typeof input.prompt !== 'string' || !input.prompt.trim() || input.prompt.length > 20_000 || typeof input.relativePath !== 'string') throw Error('ERR_AGENT_TASK_INPUT')
+    if (!object(input) || !validTaskNoteIds(input.noteIds) || typeof input.prompt !== 'string' || !input.prompt.trim() || input.prompt.length > 20_000 || typeof input.relativePath !== 'string') throw Error('ERR_AGENT_TASK_INPUT')
     const relativePath = normalizeSpaceArticlePath(input.relativePath)
     starting = true; stopIntent = undefined; abortController = new AbortController()
     const signal = abortController.signal
@@ -136,7 +136,7 @@ function createRevisionAgentRunner(options: SpaceAgentRunnerOptions): SpaceAgent
       if (resolve(canonical) !== root || !(await fs.stat(root)).isDirectory() || !await isPathInsideRoot(join(root, relativePath), root)) throw Error('ERR_AGENT_ROOT')
       if (signal.aborted || disposed) throw Error('ERR_CANCELLED')
       discard(); baseline = undefined
-      state.task = { id: randomUUID(), root, relativePath, prompt: input.prompt.trim(), phase: 'starting', activity: 'starting', startedAt: now(), updatedAt: now(), messages: [], changedFiles: [] }
+      state.task = { id: randomUUID(), root, relativePath, noteIds: input.noteIds ? [...input.noteIds] : undefined, prompt: input.prompt.trim(), phase: 'starting', activity: 'starting', startedAt: now(), updatedAt: now(), messages: [], changedFiles: [] }
       notify(); await save()
       const taskInput = { prompt: input.prompt.trim(), relativePath, ...('noteIds' in input ? { noteIds: input.noteIds as string[] } : {}) }
       execution = (async () => {

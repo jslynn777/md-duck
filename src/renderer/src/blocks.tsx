@@ -1,5 +1,7 @@
-import { createContext, Fragment, useContext, useEffect, useId, useRef } from 'react'
-import { Volume2, Pause, MessageSquarePlus, Languages, RefreshCw, Sparkles } from 'lucide-react'
+import { inlineText, sliceProseRevision, type ProseRevision } from '../../shared/prose-revision'
+import { InlineRevisionParts } from './InlineDiff'
+import { createContext, Fragment, memo, useContext, useId } from 'react'
+import { Volume2, Pause, MessageSquarePlus, Languages, RefreshCw, Sparkles, Pencil } from 'lucide-react'
 import type { Block, Inline, Note } from '@shared/types'
 import { splitWords, wordKey } from '@shared/words'
 import { useT, useUi } from './i18n'
@@ -91,24 +93,33 @@ type BlockProps = {
   onTranslate: (block: Block) => void
   onRetranslate?: (block: Block) => void
   onPolish?: (block: Block) => void
+  onEdit?: (block: Block) => void
   learn?: LearnProps
+  revision?: ProseRevision
 }
 
-export function BlockView(props: BlockProps) {
+export const BlockView = memo(function BlockView(props: BlockProps) {
   const assetScope = useContext(AssetScope)
   const tr = useT()
   const ui = useUi()
   const { block, dir, version, lang, notes, flash, speaking, onImage } = props
   const openNotes = notes.filter(
-    (note) => note.blockKey === block.key && note.quoteLang === lang && note.status !== 'resolved'
+    (note) => (note.blockKey === block.key || note.quoteRange?.some(anchor => anchor.blockKey === block.key)) && note.quoteLang === lang && note.status !== 'resolved'
   )
   const dotClass = openNotes.some((note) => note.status === 'outdated') ? 'outdated' : ''
   const className = `blk ${kindClass(block)}${speaking ? ' speaking' : ''}${flash ? ' flash' : ''}`
   const hasText = block.text.trim().length > 0
   const speakLabel = speaking ? props.paused ? tr('resume') : props.preparing ? `${tr('preparing')} · ${tr('pause')}` : tr('pause') : tr('speakBlock')
 
+  const editOnDoubleClick = (event: React.MouseEvent) => {
+    if ((event.metaKey || event.ctrlKey) && props.onEdit && !(event.target as Element).closest('button,a,input,textarea')) {
+      event.preventDefault(); event.stopPropagation(); props.onEdit(block)
+    }
+  }
+
   const tools = hasText && (
     <div className="tools" lang={ui}>
+      {props.onEdit && <button title={ui === 'zh' ? '微调此段（⌘/Ctrl + 双击）' : 'Edit paragraph (⌘/Ctrl + double-click)'} aria-label={ui === 'zh' ? '微调此段' : 'Edit paragraph'} onClick={() => props.onEdit?.(block)}><Pencil size={15} /></button>}
       {props.onSpeak && canSpeak(block) && (
         <button
           title={speakLabel}
@@ -139,10 +150,10 @@ export function BlockView(props: BlockProps) {
   if (block.kind === 'heading') {
     const Tag = `h${Math.min(block.depth + 1, 4)}` as 'h1'
     return (
-      <Tag className={`${className} h d${Math.min(block.depth, 3)}`} data-key={block.key} data-lang={lang}>
+      <Tag className={`${className} h d${Math.min(block.depth, 3)}`} data-key={block.key} data-lang={lang} onDoubleClick={editOnDoubleClick}>
         {dot}
         <span className="text" data-note-text>
-          <Inlines nodes={block.inlines ?? []} dir={dir} version={version} onImage={onImage} learn={props.learn} />
+          <RevisionInlines nodes={block.inlines ?? []} dir={dir} version={version} onImage={onImage} learn={props.learn} revision={props.revision} />
         </span>
         {tools}
       </Tag>
@@ -154,24 +165,29 @@ export function BlockView(props: BlockProps) {
       className={className}
       data-key={block.key}
       data-lang={lang}
+      onDoubleClick={editOnDoubleClick}
       style={block.kind === 'listItem' ? { marginLeft: `${block.depth * 1.4}em` } : undefined}
     >
       {dot}
-      {renderBody(block, dir, version, onImage, props.learn, false, assetScope)}
+      {renderBody(block, dir, version, onImage, props.learn, false, assetScope, props.revision)}
       {tools}
     </div>
   )
-}
+})
 
-function renderBody(block: Block, dir: string, version: number, onImage: (src: string) => void, learn?: LearnProps, nested = false, assetScope?: string) {
+function renderBody(block: Block, dir: string, version: number, onImage: (src: string) => void, learn?: LearnProps, nested = false, assetScope?: string, revision?: ProseRevision, revisionOffset = 0) {
   const contentAttrs = nested ? { 'data-note-part': true } : { 'data-note-text': true }
-  const children = () => (block.items ?? []).map((item) => (
-    <Fragment key={item.key}>{renderBody(item, dir, version, onImage, learn, true, assetScope)}</Fragment>
-  ))
+  const children = () => {
+    let offset = revisionOffset
+    return (block.items ?? []).map(item => {
+      const childOffset = offset; offset += item.text.length + 1
+      return <Fragment key={item.key}>{renderBody(item, dir, version, onImage, learn, true, assetScope, revision, childOffset)}</Fragment>
+    })
+  }
   switch (block.kind) {
     case 'heading': {
       const Tag = `h${Math.min(block.depth + 1, 6)}` as 'h1'
-      return <Tag className="md-part" {...contentAttrs}><Inlines nodes={block.inlines ?? []} dir={dir} version={version} onImage={onImage} learn={learn} /></Tag>
+      return <Tag className="md-part" {...contentAttrs}><RevisionInlines nodes={block.inlines ?? []} dir={dir} version={version} onImage={onImage} learn={learn} revision={revision} offset={revisionOffset} /></Tag>
     }
     case 'image': {
       const image = block.inlines?.[0]
@@ -231,7 +247,7 @@ function renderBody(block: Block, dir: string, version: number, onImage: (src: s
             {block.checked != null ? (block.checked ? '☑' : '☐') : block.marker}
           </span>
           <div className="text md-list-content" {...(nested ? {} : contentAttrs)}>
-            {block.items?.length ? children() : <Inlines nodes={block.inlines ?? []} dir={dir} version={version} onImage={onImage} learn={learn} />}
+            {block.items?.length ? children() : <RevisionInlines nodes={block.inlines ?? []} dir={dir} version={version} onImage={onImage} learn={learn} revision={revision} offset={revisionOffset} />}
           </div>
         </>
       )
@@ -241,11 +257,31 @@ function renderBody(block: Block, dir: string, version: number, onImage: (src: s
       const Tag = nested ? 'p' : 'span'
       return (
         <Tag className="text md-part" {...contentAttrs}>
-          <Inlines nodes={block.inlines ?? []} dir={dir} version={version} onImage={onImage} learn={learn} />
+          <RevisionInlines nodes={block.inlines ?? []} dir={dir} version={version} onImage={onImage} learn={learn} revision={revision} offset={revisionOffset} />
         </Tag>
       )
     }
   }
+}
+
+/** Decorate the current inline tree, retaining emphasis, links, inline code and word actions. */
+function RevisionInlines({ nodes, revision, offset = 0, final = true, ...props }: InlineProps & { revision?: ProseRevision; offset?: number; final?: boolean }) {
+  if (!revision) return <Inlines nodes={nodes} {...props} />
+  let cursor = offset
+  return <>{nodes.map((node, index) => {
+    const start = cursor, text = inlineText([node]); cursor += text.length
+    const last = final && index === nodes.length - 1
+    const children = 'children' in node ? <RevisionInlines nodes={node.children} revision={revision} offset={start} final={last} {...props} learn={node.type === 'link' ? undefined : props.learn} /> : null
+    if (node.type === 'strong') return <strong key={index}>{children}</strong>
+    if (node.type === 'em') return <em key={index}>{children}</em>
+    if (node.type === 'delete') return <del key={index}>{children}</del>
+    if (node.type === 'link') return <a key={index} href={node.url} title={node.url} onClick={event => { event.preventDefault(); void window.api.openExternal(node.url) }}>{children}</a>
+    if (node.type === 'image') return <Inlines key={index} nodes={[node]} {...props} />
+    const parts = sliceProseRevision(revision, start, cursor, last)
+    if (node.type === 'code') return <code key={index}><InlineRevisionParts parts={parts} /></code>
+    if (node.type === 'break') return <Fragment key={index}><InlineRevisionParts parts={parts} renderText={() => <br />} /></Fragment>
+    return <Fragment key={index}><InlineRevisionParts parts={parts} renderText={value => props.learn ? <Words value={value} learn={props.learn} /> : value} /></Fragment>
+  })}</>
 }
 
 function kindClass(block: Block) {
@@ -256,14 +292,6 @@ function kindClass(block: Block) {
 
 function Words({ value, learn }: { value: string; learn: LearnProps }) {
   const instanceId = useId()
-  const pendingClick = useRef<ReturnType<typeof setTimeout> | null>(null)
-  const cancelPendingClick = () => {
-    if (pendingClick.current !== null) clearTimeout(pendingClick.current)
-    pendingClick.current = null
-  }
-
-  useEffect(() => cancelPendingClick, [])
-
   return (
     <>
       {splitWords(value).map((part, index) =>
@@ -272,21 +300,11 @@ function Words({ value, learn }: { value: string; learn: LearnProps }) {
             key={index}
             data-word-occurrence={`${instanceId}-${index}`}
             className={`lex${learn.known.has(wordKey(part.text)) ? ' known' : ''}${learn.active === `${instanceId}-${index}` ? ' on' : ''}`}
-            onMouseDown={(event) => {
-              if (event.detail > 1) cancelPendingClick()
-            }}
             onClick={(event) => {
-              cancelPendingClick()
-              if (event.detail > 1 || window.getSelection()?.toString().trim()) return
+              if (event.metaKey || event.ctrlKey || event.altKey || event.detail > 1 || window.getSelection()?.toString().trim()) return
               event.stopPropagation()
               const target = event.currentTarget
-              const sentence = sentenceForElement(target)
-              // Let a second click select the word without opening the dictionary.
-              pendingClick.current = setTimeout(() => {
-                pendingClick.current = null
-                if (!target.isConnected || window.getSelection()?.toString().trim()) return
-                learn.onWord(part.text, target.getBoundingClientRect(), sentence, `${instanceId}-${index}`)
-              }, 350)
+              learn.onWord(part.text, target.getBoundingClientRect(), sentenceForElement(target), `${instanceId}-${index}`)
             }}
           >
             {part.text}
@@ -319,11 +337,14 @@ export function paintNoteHighlights(root: HTMLElement | null, notes: Note[], act
   const normal: Range[] = []
   const active: Range[] = []
   for (const note of notes) {
-    if (!note.blockKey || (note.id !== activeId && (note.status === 'resolved' || note.status === 'orphaned'))) continue
-    const selector = `[data-key="${CSS.escape(note.blockKey)}"][data-lang="${note.quoteLang}"] [data-note-text]`
-    const host = root.querySelector(selector)
-    const range = host ? findRange(host, note.quote, note.quoteAnchor) : null
-    if (range) (note.id === activeId ? active : normal).push(range)
+    if (note.id !== activeId && (note.status === 'resolved' || note.status === 'orphaned')) continue
+    const fragments = note.quoteRange ?? (note.blockKey ? [{ blockKey: note.blockKey, quote: note.quote, quoteAnchor: note.quoteAnchor }] : [])
+    for (const fragment of fragments) {
+      const selector = `[data-key="${CSS.escape(fragment.blockKey)}"][data-lang="${note.quoteLang}"] [data-note-text]`
+      const host = root.querySelector(selector)
+      const range = host ? findRange(host, fragment.quote, fragment.quoteAnchor) : null
+      if (range) (note.id === activeId ? active : normal).push(range)
+    }
   }
   registry.set('md-note', new Ctor(...normal))
   registry.set('md-note-active', new Ctor(...active))

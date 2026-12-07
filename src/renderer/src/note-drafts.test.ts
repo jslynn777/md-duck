@@ -357,3 +357,11 @@ describe('precise quote anchors in saved drafts', () => {
     expect(readNoteDrafts({ getItem: () => raw })).toEqual({ key: { quote: 'word', comment: 'Keep this.' } })
   })
 })
+
+describe('multi-paragraph draft fragments', () => {
+  it('keeps every paragraph anchor in the draft list', () => {
+    const key = noteDraftKey('/a.md','source',{id:'a',key:'id:a'})
+    const range = [{blockId:'a',blockKey:'id:a',quote:'First.'},{blockId:'b',blockKey:'id:b',quote:'Second.'}]
+    expect(listNoteDrafts({[key]:{quote:'First. Second.',comment:'Revise both',quoteRange:range}})[0].quoteRange).toEqual(range)
+  })
+})

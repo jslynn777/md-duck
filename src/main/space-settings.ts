@@ -25,13 +25,14 @@ function validPath(value: unknown, platform: Platform): value is string {
 function preferences(value: unknown): Partial<Preferences> & { openRouterKey?: string } {
   if (!object(value)) return fail()
   const choices: Record<string, readonly string[]> = {
+    theme: ['system', 'paper', 'sepia', 'gray', 'black'], fontFamily: ['serif', 'sans', 'kaiti'], readingWidth: ['narrow', 'standard', 'wide'],
     mode: ['source', 'zh', 'bilingual'], bilingualLayout: ['parallel', 'interleaved', 'reveal'], sidebarTab: ['files', 'outline'],
     librarySort: ['name-asc', 'name-desc', 'title', 'manual'], voice: VOICES, ui: ['en', 'zh']
   }
   for (const [key, allowed] of Object.entries(choices)) {
     if (has(value, key) && (typeof value[key] !== 'string' || !allowed.includes(value[key] as string))) return fail()
   }
-  for (const key of ['fontSize', 'speed']) {
+  for (const key of ['fontSize', 'speed', 'lineHeight']) {
     if (has(value, key) && (typeof value[key] !== 'number' || !Number.isFinite(value[key]) || (value[key] as number) <= 0)) return fail()
   }
   if (has(value, 'sidebar') && typeof value.sidebar !== 'boolean') return fail()

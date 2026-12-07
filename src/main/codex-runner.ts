@@ -4,7 +4,7 @@ import { promises as fs } from 'node:fs'
 import { createRequire } from 'node:module'
 import { homedir } from 'node:os'
 import { delimiter, dirname, isAbsolute, join, relative, resolve } from 'node:path'
-import { codexTaskIsActive, type CodexApproval, type CodexApprovalResponse, type CodexTask, type CodexTaskInput, type CodexTaskPhase, type CodexTaskSnapshot } from '../shared/codex-task'
+import { codexTaskIsActive, validTaskNoteIds, type CodexApproval, type CodexApprovalResponse, type CodexTask, type CodexTaskInput, type CodexTaskPhase, type CodexTaskSnapshot } from '../shared/codex-task'
 import { normalizeSpaceArticlePath, validSpaceId } from '../shared/spaces'
 import { isPathInsideRoot } from './allowed-path'
 import { createSettingsWriter } from './settings-store'
@@ -145,7 +145,7 @@ export function createCodexRunner(options: CodexRunnerOptions) {
     })()
   }
   function validTask(task: unknown): task is CodexTask {
-    return record(task) && identifier(task.id) && typeof task.root === 'string' && task.root.length <= 4096 && isAbsolute(task.root) && phases.includes(task.phase) &&
+    return record(task) && validTaskNoteIds(task.noteIds) && identifier(task.id) && typeof task.root === 'string' && task.root.length <= 4096 && isAbsolute(task.root) && phases.includes(task.phase) &&
       typeof task.prompt === 'string' && task.prompt.length <= 20_000 && typeof task.activity === 'string' && task.activity.length <= 1000 && typeof task.startedAt === 'string' && typeof task.updatedAt === 'string' &&
       (task.error === undefined || typeof task.error === 'string') && (task.relativePath === undefined || typeof task.relativePath === 'string') &&
       (task.threadId === undefined || identifier(task.threadId)) && (task.turnId === undefined || identifier(task.turnId)) &&
@@ -431,7 +431,7 @@ export function createCodexRunner(options: CodexRunnerOptions) {
     if (busy || codexTaskIsActive(state.task)) throw Error('ERR_CODEX_BUSY')
     if (closing.size) throw Error('ERR_CODEX_STOP_UNCONFIRMED')
     if (storageBlocked) throw Error('ERR_CODEX_STORAGE')
-    if (!record(input) || typeof input.prompt !== 'string' || !input.prompt.trim() || input.prompt.length > 20_000) throw Error('ERR_CODEX_TASK_INPUT')
+    if (!record(input) || !validTaskNoteIds(input.noteIds) || typeof input.prompt !== 'string' || !input.prompt.trim() || input.prompt.length > 20_000) throw Error('ERR_CODEX_TASK_INPUT')
     const article = input.relativePath === undefined ? undefined : normalizeSpaceArticlePath(input.relativePath)
     const prior = state.task
     if (continuing && (!prior?.threadId || !samePath(prior.root, root, platform))) throw Error('ERR_CODEX_RESUME')
@@ -443,7 +443,7 @@ export function createCodexRunner(options: CodexRunnerOptions) {
       if (article && !await isPathInsideRoot(join(root, article), root)) throw Error('ERR_CODEX_ROOT')
       if (disposed || stopIntent) throw Error('ERR_CODEX_CANCELED')
     } catch (error) { busy = false; throw error }
-    state.task = { id: continuing ? prior!.id : randomUUID(), root, ...(continuing ? { threadId: prior!.threadId } : {}), phase: 'starting', prompt: input.prompt.trim(), relativePath: article,
+    state.task = { id: continuing ? prior!.id : randomUUID(), root, ...(continuing ? { threadId: prior!.threadId } : {}), phase: 'starting', prompt: input.prompt.trim(), relativePath: article, noteIds: input.noteIds ? [...input.noteIds] : undefined,
       activity: 'starting', messages: continuing ? prior!.messages : [], changedFiles: [], startedAt: now(), updatedAt: now() }
     notify()
     try {

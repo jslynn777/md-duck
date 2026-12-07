@@ -1,8 +1,10 @@
+import { validNoteRange } from '../../shared/range-notes'
+import type { NoteRangeAnchor } from '../../shared/types'
 import { validQuoteAnchor, type QuoteAnchor } from '../../shared/quote-anchor'
 import type { LibraryRelocation } from '../../shared/library'
 import { relocatePath, relocatePathRecords } from '../../shared/library-relocation'
 
-export type NoteDraft = { quote: string; comment: string; quoteAnchor?: QuoteAnchor }
+export type NoteDraft = { quote: string; comment: string; quoteAnchor?: QuoteAnchor; quoteRange?: NoteRangeAnchor[] }
 export type NoteDrafts = Record<string, NoteDraft>
 type NoteDraftTarget = {
   sourcePath: string
@@ -92,7 +94,7 @@ export function listNoteDrafts(drafts: NoteDrafts): NoteDraftEntry[] {
   return Object.entries(drafts).flatMap(([key, draft]) => {
     const target = decodeNoteDraftKey(key)
     if (!target || !draft.comment.trim()) return []
-    return [{ key, ...target, quote: draft.quote, comment: draft.comment, quoteAnchor: draft.quoteAnchor }]
+    return [{ key, ...target, quote: draft.quote, comment: draft.comment, quoteAnchor: draft.quoteAnchor, ...(draft.quoteRange ? {quoteRange:draft.quoteRange} : {}) }]
   })
 }
 
@@ -103,7 +105,8 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 function validatedDraft(value: unknown): NoteDraft | null {
   if (value === null) return null
   if (!isRecord(value) || typeof value.quote !== 'string' || typeof value.comment !== 'string') throw new Error('DRAFT_RECORD_INVALID')
-  return { quote: value.quote, comment: value.comment, ...(validQuoteAnchor(value.quoteAnchor) ? { quoteAnchor: value.quoteAnchor } : {}) }
+  if (value.quoteRange !== undefined && !validNoteRange(value.quoteRange)) throw new Error('DRAFT_RECORD_INVALID')
+  return { ...(value.quoteRange ? { quoteRange: value.quoteRange as NoteRangeAnchor[] } : {}), quote: value.quote, comment: value.comment, ...(validQuoteAnchor(value.quoteAnchor) ? { quoteAnchor: value.quoteAnchor } : {}) }
 }
 
 function entryDraft(storage: Pick<Storage, 'getItem'>, raw: string): NoteDraft | null {
@@ -132,7 +135,7 @@ function readLegacyNoteDrafts(storage: Pick<Storage, 'getItem'>): NoteDrafts {
           return isRecord(draft) && typeof draft.quote === 'string' && typeof draft.comment === 'string'
         })
         .map(([key, draft]) => [key, {
-          quote: draft.quote, comment: draft.comment,
+          ...(validNoteRange(draft.quoteRange) ? {quoteRange:draft.quoteRange} : {}), quote: draft.quote, comment: draft.comment,
           ...(validQuoteAnchor(draft.quoteAnchor) ? { quoteAnchor: draft.quoteAnchor } : {})
         }])
     )

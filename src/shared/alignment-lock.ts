@@ -12,4 +12,4 @@ export type AlignmentLockPreview = {
   changes: Array<{ side: 'source' | 'zh'; blockKey: string; blockId: string }>
   files: Array<{ path: string; beforeHash: string; afterHash: string; diff: string }>
 }
-export type AlignmentLockResult = { changedFiles: string[]; alignment: TranslationAlignment }
+export type AlignmentLockResult = { changedFiles: string[]; alignment: TranslationAlignment; sourceIdentity?: string }

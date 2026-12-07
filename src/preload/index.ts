@@ -1,5 +1,6 @@
 import { contextBridge, ipcRenderer, webUtils } from 'electron'
 import type { AppState, DocUpdate, FileMenuResult, LearnedWord, LibraryEntry, ModelCatalog, Note, NotesResult, OpenedDocument, Preferences, ReviewCandidate, SpeechEvent } from '../shared/types'
+import type { WordHelpContext } from '../shared/word-cache'
 import type { DictionaryResult, WordExplanation } from '../shared/word-help'
 import type { AIConfigInput, AISettings } from '../shared/ai'
 import type { TranslationPreview, TranslationUpdateInput } from '../shared/translation-update'
@@ -7,6 +8,7 @@ import type { AlignmentLockPreview, AlignmentLockResult } from '../shared/alignm
 import type { TranslationInfo, TranslationState } from '../shared/translation'
 import type { LibraryChange, LibraryCommand } from '../shared/library'
 import type { DocumentChangeState } from '../shared/document-changes'
+import type { DocumentEditResult, DocumentRevertInput, ParagraphEditInput, ParagraphEditSave, ParagraphEditSnapshot } from '../shared/document-edit'
 import type { SpaceSummary } from '../shared/spaces'
 import type { CodexApprovalResponse, CodexTaskInput, CodexTaskSnapshot } from '../shared/codex-task'
 import type { SpaceAgentEngine } from '../shared/space-agent'
@@ -43,6 +45,9 @@ export type DuckApi = {
   openDoc: (path: string) => Promise<OpenedDocument>
   getDocumentChanges: (path: string, documentId?: string) => Promise<DocumentChangeState>
   acknowledgeDocumentChanges: (path: string, revision: string, documentId?: string) => Promise<DocumentChangeState>
+  openParagraphEdit: (path: string, input: ParagraphEditInput, documentId?: string) => Promise<ParagraphEditSnapshot>
+  saveParagraphEdit: (path: string, input: ParagraphEditSave, documentId?: string) => Promise<DocumentEditResult>
+  revertDocumentChange: (path: string, input: DocumentRevertInput, documentId?: string) => Promise<DocumentEditResult>
   closeDoc: (path: string) => Promise<void>
   setPrefs: (prefs: Partial<Preferences>) => Promise<Preferences>
   setKey: (key: string | null) => Promise<boolean>
@@ -81,7 +86,7 @@ export type DuckApi = {
   cancelSpeech: () => Promise<void>
   gloss: (word: string, sentence: string, detail: boolean, learn?: boolean) => Promise<{ text: string; model: string }>
   lookupDictionary: (word: string) => Promise<DictionaryResult>
-  explainWord: (word: string, sentence: string, detail: boolean) => Promise<WordExplanation>
+  explainWord: (word: string, sentence: string, detail: boolean, context?: WordHelpContext) => Promise<WordExplanation>
   saveWord: (path: string, word: LearnedWord, documentId?: string) => Promise<LearnedWord[]>
   deleteWord: (path: string, id: string, documentId?: string) => Promise<LearnedWord[]>
   listModels: () => Promise<ModelCatalog>
@@ -122,6 +127,9 @@ const api: DuckApi = {
   openDoc: (path) => ipcRenderer.invoke('doc:open', path),
   getDocumentChanges: (path, documentId) => ipcRenderer.invoke('changes:get', path, documentId),
   acknowledgeDocumentChanges: (path, revision, documentId) => ipcRenderer.invoke('changes:acknowledge', path, revision, documentId),
+  openParagraphEdit: (path, input, documentId) => ipcRenderer.invoke('paragraph:open-edit', path, input, documentId),
+  saveParagraphEdit: (path, input, documentId) => ipcRenderer.invoke('paragraph:save-edit', path, input, documentId),
+  revertDocumentChange: (path, input, documentId) => ipcRenderer.invoke('changes:revert', path, input, documentId),
   closeDoc: (path) => ipcRenderer.invoke('doc:close', path),
   setPrefs: (prefs) => ipcRenderer.invoke('prefs:set', prefs),
   setKey: (key) => ipcRenderer.invoke('key:set', key),
@@ -160,7 +168,7 @@ const api: DuckApi = {
   cancelSpeech: () => ipcRenderer.invoke('speech:cancel'),
   gloss: (word, sentence, detail, learn) => ipcRenderer.invoke('gloss', word, sentence, detail, learn),
   lookupDictionary: (word) => ipcRenderer.invoke('word:dictionary', word),
-  explainWord: (word, sentence, detail) => ipcRenderer.invoke('word:explain', word, sentence, detail),
+  explainWord: (word, sentence, detail, context) => ipcRenderer.invoke('word:explain', word, sentence, detail, context),
   saveWord: (path, word, documentId) => ipcRenderer.invoke('words:save', path, word, documentId),
   deleteWord: (path, id, documentId) => ipcRenderer.invoke('words:delete', path, id, documentId),
   listModels: () => ipcRenderer.invoke('models:list'),

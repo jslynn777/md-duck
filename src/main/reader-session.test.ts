@@ -505,3 +505,67 @@ describe('confirmed pairing writes at the reader boundary', () => {
     await expect(invoke(reader, view.event, 'translation:preview', join(roots[0], 'article.md'), { mode: 'incremental' })).rejects.toThrow('ERR_CODEX_BUSY')
   })
 })
+
+describe('paragraph editing and reverts at the reader boundary', () => {
+  it('reloads immediately after an atomic paragraph save and restores only the requested revision', async () => {
+    const source = join(roots[0], 'article.md'), target = join(roots[0], 'article.zh.md')
+    await fs.writeFile(target, '# 标题\n\n原文。\n')
+    const reader = await session('local-edit-flow', roots[0]), view = fakeWindow()
+    reader.attach(view.window)
+    const original = await fs.readFile(source, 'utf8'), documentId = reader.state().library.find(entry => entry.path === source)!.id
+    const key = parseDocument(original, '').blocks[1].key
+    const opened = await invoke(reader, view.event, 'paragraph:open-edit', source, { side: 'source', blockKey: key }, documentId)
+    await invoke(reader, view.event, 'paragraph:save-edit', source, { id: opened.id, markdown: 'A more precise paragraph.' }, documentId)
+    expect((await invoke(reader, view.event, 'doc:open', source)).sourceText).toContain('A more precise paragraph.')
+    const snapshot = await invoke(reader, view.event, 'changes:get', source, documentId)
+    const { compareDocumentChanges } = await import('../shared/document-changes')
+    const change = compareDocumentChanges(snapshot.baseline, snapshot.current)[0]
+    await expect(invoke(reader, view.event, 'changes:revert', source, { revision: snapshot.revision, baselineAt: 'old-baseline', changeId: change.id }, documentId)).rejects.toThrow('ERR_DOCUMENT_CHANGED')
+    await invoke(reader, view.event, 'changes:revert', source, { revision: snapshot.revision, baselineAt: snapshot.baselineAt, changeId: change.id }, documentId)
+    expect((await invoke(reader, view.event, 'doc:open', source)).sourceText).toBe(original)
+    expect((await invoke(reader, view.event, 'changes:get', source, documentId)).changed).toBe(false)
+  })
+
+  it('binds the edit snapshot to its original document and reserves the space throughout publication', async () => {
+    const source = join(roots[0], 'article.md'), other = join(roots[0], 'other.md')
+    await fs.writeFile(other, '# Other\n\nOther paragraph.')
+    const reader = await session('local-edit-reservation', roots[0]), view = fakeWindow()
+    reader.attach(view.window)
+    const documentId = reader.state().library.find(entry => entry.path === source)!.id, otherId = reader.state().library.find(entry => entry.path === other)!.id
+    const key = parseDocument(await fs.readFile(source, 'utf8'), '').blocks[1].key
+    const opened = await invoke(reader, view.event, 'paragraph:open-edit', source, { side: 'source', blockKey: key }, documentId)
+    await expect(invoke(reader, view.event, 'paragraph:save-edit', other, { id: opened.id, markdown: 'Wrong document' }, otherId)).rejects.toThrow('ERR_DOCUMENT_EDIT_EXPIRED')
+    let release!: () => void, entered = false
+    const gate = new Promise<void>(resolve => { release = resolve }), rename = fs.rename.bind(fs)
+    vi.spyOn(fs, 'rename').mockImplementation(async (from, to) => { if (String(to) === source) { entered = true; await gate } return rename(from, to) })
+    const saving = invoke(reader, view.event, 'paragraph:save-edit', source, { id: opened.id, markdown: 'Revised paragraph.' }, documentId)
+    try { await vi.waitFor(() => expect(entered).toBe(true)); expect(reader.busy()).toBe(true) } finally { release() }
+    await saving
+    expect(reader.busy()).toBe(false)
+    expect(await fs.readFile(other, 'utf8')).toBe('# Other\n\nOther paragraph.')
+  })
+})
+
+describe('application-wide reading preferences', () => {
+  it('shares language and type while retaining each space mode and sorting', async () => {
+    const { createGlobalPreferences } = await import('./global-preferences')
+    const store = createGlobalPreferences(join(mocked.userData,'application-preferences.json'))
+    const shared: ReaderSession[] = []
+    const globalPreferences = { load: store.load, update: async (patch: Partial<import('../shared/types').Preferences>) => {
+      const next = await store.update(patch); shared.forEach(reader => reader.applyGlobalPreferences(next)); return next
+    } }
+    const a = await session('global-a', roots[0], undefined, {globalPreferences}), b = await session('global-b', roots[1], undefined, {globalPreferences})
+    shared.push(a,b)
+    const view = fakeWindow(); a.attach(view.window)
+    await invoke(a,view.event,'prefs:set',{ui:'zh',fontSize:22,mode:'bilingual',bilingualLayout:'interleaved',librarySort:'name-desc'})
+    expect(b.state().prefs).toMatchObject({ui:'zh',fontSize:22,mode:'source'})
+    expect(a.state().prefs).toMatchObject({mode:'bilingual',bilingualLayout:'interleaved',librarySort:'name-desc'})
+    await a.flush()
+    const settings = JSON.parse(await fs.readFile(join(mocked.userData,'spaces','global-a','settings.json'),'utf8'))
+    expect(settings.prefs).not.toHaveProperty('fontSize')
+    expect(settings.prefs).toMatchObject({mode:'bilingual',librarySort:'name-desc'})
+    const global = JSON.parse(await fs.readFile(join(mocked.userData,'application-preferences.json'),'utf8'))
+    expect(global.preferences).toMatchObject({ui:'zh',fontSize:22})
+    expect(global.preferences).not.toHaveProperty('mode')
+  })
+})

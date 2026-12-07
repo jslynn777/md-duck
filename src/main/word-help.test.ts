@@ -267,3 +267,53 @@ describe('structured word explanations', () => {
     expect(fetcher).toHaveBeenCalledTimes(4)
   })
 })
+
+describe('persistent contextual word explanations', () => {
+  const context = { sourcePath: '/library/article.md', documentId: 'doc-a', blockKey: 'id:intro', blockId: 'intro' }
+  it('reuses validated detailed explanations after service restart without another API request', async () => {
+    const entries = new Map<string, import('../shared/word-cache').WordExplanationCacheEntry>()
+    const persistentCache = { read: vi.fn(async (_context: unknown, key: string) => entries.get(key)?.explanation ?? null), write: vi.fn(async (_context: unknown, entry: import('../shared/word-cache').WordExplanationCacheEntry) => { entries.set(entry.key, entry) }) }
+    const fetcher = vi.fn(async () => aiResponse(detailed))
+    expect(await createWordHelpService({ fetcher, persistentCache }).explainWord('bank', 'A river bank.', true, credentials, context)).toEqual(detailed)
+    expect(await createWordHelpService({ fetcher, persistentCache }).explainWord('bank', 'A river bank.', true, credentials, context)).toEqual(detailed)
+    expect(fetcher).toHaveBeenCalledOnce()
+    expect(persistentCache.write).toHaveBeenCalledOnce()
+    const saved = [...entries.values()][0]
+    expect(saved.key).toMatch(/^[a-f0-9]{64}$/)
+    expect(saved).toMatchObject({ word: 'bank', sentence: 'A river bank.', detail: true, provider: 'openrouter', model: 'test/model', blockKey: 'id:intro' })
+    expect(JSON.stringify(saved)).not.toContain(credentials.key)
+  })
+  it('invalidates persisted entries when sentence, detail, provider, endpoint, protocol or model changes', async () => {
+    const entries = new Map<string, import('../shared/word-help').WordExplanation>()
+    const persistentCache = { read: async (_context: unknown, key: string) => entries.get(key) ?? null, write: async (_context: unknown, entry: import('../shared/word-cache').WordExplanationCacheEntry) => { entries.set(entry.key, entry.explanation) } }
+    const fetcher = vi.fn(async () => aiResponse(detailed))
+    for (const [sentence, detail, config] of [
+      ['A river bank.', true, credentials],
+      ['A bank.', true, credentials],
+      ['A river bank.', false, credentials],
+      ['A river bank.', true, { ...credentials, model: 'different' }],
+      ['A river bank.', true, { ...credentials, provider: 'custom' as const, baseUrl: 'https://other.example/v1' }]
+    ] as const) await createWordHelpService({ fetcher, persistentCache }).explainWord('bank', sentence, detail, config, context)
+    expect(fetcher).toHaveBeenCalledTimes(5)
+    expect(entries.size).toBe(5)
+  })
+  it('does not accept corrupt detailed cache or lose a successful response when cache storage fails', async () => {
+    const persistentCache = { read: vi.fn(async () => ({ ...basic, usage: 42 } as never)), write: vi.fn(async () => { throw new Error('read-only volume') }) }
+    const fetcher = vi.fn(async () => aiResponse(detailed))
+    const service = createWordHelpService({ fetcher, persistentCache })
+    expect(await service.explainWord('bank', 'A bank.', true, credentials, context)).toEqual(detailed)
+    expect(await service.explainWord('bank', 'A bank.', true, credentials, context)).toEqual(detailed)
+    expect(fetcher).toHaveBeenCalledOnce()
+    expect(persistentCache.write).toHaveBeenCalledOnce()
+  })
+  it('keeps document cache destinations separate for matching contexts and deduplicates same-document requests', async () => {
+    const writes: string[] = []
+    const persistentCache = { read: async () => null, write: async (document: { sourcePath: string }) => { writes.push(document.sourcePath) } }
+    const fetcher = vi.fn(async () => aiResponse(detailed))
+    const service = createWordHelpService({ fetcher, persistentCache })
+    await Promise.all([service.explainWord('bank', 'A bank.', true, credentials, context), service.explainWord('bank', 'A bank.', true, credentials, context)])
+    await service.explainWord('bank', 'A bank.', true, credentials, { ...context, sourcePath: '/library/another.md' })
+    expect(writes).toEqual(['/library/article.md', '/library/another.md'])
+    expect(fetcher).toHaveBeenCalledTimes(2)
+  })
+})

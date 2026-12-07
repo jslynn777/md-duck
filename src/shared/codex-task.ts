@@ -22,6 +22,7 @@ export type CodexTask = {
   phase: CodexTaskPhase
   prompt: string
   relativePath?: string
+  noteIds?: string[]
   activity: string
   messages: CodexTaskMessage[]
   changedFiles: string[]
@@ -62,4 +63,8 @@ export type CodexApprovalResponse = { id: string; decision?: 'approve' | 'declin
 
 export function codexTaskIsActive(task: CodexTask | null | undefined): boolean {
   return !!task && ['starting', 'running', 'waiting-approval', 'waiting-input', 'stopping'].includes(task.phase)
+}
+
+export function validTaskNoteIds(value: unknown): value is string[] | undefined {
+  return value === undefined || Array.isArray(value) && value.length <= 500 && value.every(id => typeof id === 'string' && id.length > 0 && id.length <= 200)
 }

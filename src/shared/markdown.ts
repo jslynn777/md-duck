@@ -1,3 +1,4 @@
+import { reconcileRangeNote } from './range-notes'
 import { unified } from 'unified'
 import remarkParse from 'remark-parse'
 import remarkGfm from 'remark-gfm'
@@ -141,6 +142,7 @@ export function alignBlocks(source: Block[], zh: Block[]): { rows: AlignRow[]; i
 export function reconcileNotes(notes: Note[], source: Block[], zh: Block[] | null): Note[] {
   return notes.map((note) => {
     const blocks = note.quoteLang === 'zh' ? zh ?? [] : source
+    if (note.quoteRange?.length) return reconcileRangeNote(note, blocks)
     const resolved = note.status === 'resolved'
     if (note.blockId) {
       const owned = findBlockById(blocks, note.blockId)
