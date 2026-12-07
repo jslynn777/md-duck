@@ -237,6 +237,136 @@ async function dragAcrossParagraphs(client) {
   await client.poll("!!document.querySelector('.selection-menu')", 'native cross-paragraph selection opens annotation popover');
   await client.capture('01-native-cross-paragraph-selection');
 }
+async function viewport(client, width) {
+  await client.send('Emulation.setDeviceMetricsOverride', { width, height: 920, deviceScaleFactor: 1, mobile: false });
+  await client.poll(`innerWidth===${width}`, `viewport width ${width}`);
+  await client.evaluate('new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)))');
+}
+async function verifyWorkbench(client, longSource) {
+  await viewport(client, 1440);
+  assert.equal(await client.evaluate("document.querySelector('.topbar').getBoundingClientRect().height"), 52);
+  assert.equal(await client.evaluate("getComputedStyle(document.querySelector('.topbar')).flexDirection"), 'row');
+  assert(await client.evaluate("!!document.querySelector('.sidebar .space-switch-trigger')&&!document.querySelector('.topbar-space-chip')"));
+  await client.click('.topbar button[aria-label="Hide sidebar"]');
+  await client.poll("document.querySelector('.sidebar').getBoundingClientRect().width===0&&!!document.querySelector('.topbar-space-chip .space-switch-trigger')", 'collapsed sidebar exposes space chip');
+  await client.capture('09-collapsed-space-chip');
+  await client.click('.topbar button[aria-label="Show sidebar"]');
+  await client.poll("!!document.querySelector('.sidebar .space-switch-trigger')", 'space switch returns to sidebar');
+  await openArticle(client, longSource, 'Long reading position fixture');
+  await client.click('.read-modes button:first-child');
+  await client.poll("!!document.querySelector('.prose')", 'long fixture is in source mode');
+  await client.click('.topbar .panel-toggle');
+  await client.poll("document.querySelector('.work-drawer')?.hidden===false", 'notes dock opens');
+  await client.evaluate("document.querySelector('[data-key=\"id:long-10\"]').scrollIntoView({block:'start'})");
+  const position = () => client.evaluate("({y:document.querySelector('[data-key=\"id:long-10\"]').getBoundingClientRect().top,width:document.querySelector('.main').getBoundingClientRect().width,drawer:document.querySelector('.work-drawer').getBoundingClientRect().width})");
+  const before = await position();
+  for (const tab of ['ai', 'words', 'notes']) {
+    await client.click(`.work-drawer-tabs [data-tab=${tab}]`);
+    await client.poll(`document.querySelector('.work-drawer-tabs [data-tab=${tab}]').getAttribute('aria-selected')==='true'`, `shared ${tab} tab`);
+    assert.equal(await client.evaluate("document.querySelectorAll('.work-drawer:not([hidden])').length"), 1);
+    assert.equal(await client.evaluate("document.querySelectorAll('.work-drawer-content:not([hidden])').length"), 1);
+    const current = await position(); assert.equal(current.width, before.width, 'Switching tools must not resize the reading pane');
+    assert(Math.abs(current.y-before.y)<3, 'Switching tools must keep the visible passage');
+  }
+  const handle = await client.evaluate("(()=>{const r=document.querySelector('.work-drawer-resize').getBoundingClientRect();return{x:r.x+r.width/2,y:r.y+80}})()");
+  await client.send('Input.dispatchMouseEvent', { type: 'mousePressed', ...handle, button: 'left', buttons: 1, clickCount: 1 });
+  for (let index=1;index<=6;index++) await client.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: handle.x-index*12, y: handle.y, button: 'left', buttons: 1 });
+  await client.send('Input.dispatchMouseEvent', { type: 'mouseReleased', x:handle.x-72, y:handle.y, button:'left', buttons:0, clickCount:1 });
+  await client.poll(`document.querySelector('.work-drawer').getBoundingClientRect().width>${before.drawer+35}`, 'native pointer drag changes dock width');
+  await client.evaluate('new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)))');
+  const resized = await position();
+  assert(Math.abs(resized.y-before.y)<4, `Resizing must keep the current passage near its old location: ${before.y} → ${resized.y}`);
+  await client.capture('10-workbench-1440-docked');
+  await viewport(client, 1000);
+  await client.poll("document.querySelector('.main').getBoundingClientRect().width>=420", 'narrow viewport retains a readable central pane');
+  assert(await client.evaluate("document.documentElement.scrollWidth<=innerWidth&&document.querySelector('.work-drawer').getBoundingClientRect().right<=innerWidth+1"), 'The dock must fit the window without horizontal page overflow');
+  await client.capture('11-workbench-1000-docked');
+  if (await client.evaluate("!!document.querySelector('.topbar button[aria-label=\"Hide sidebar\"]')")) await client.click('.topbar button[aria-label="Hide sidebar"]');
+  await client.poll("document.querySelector('.sidebar').getBoundingClientRect().width===0", 'sidebar collapse for narrow task controls');
+  await viewport(client, 900);
+  await client.evaluate("document.querySelector('.work-drawer-resize').focus()");
+  await key(client, 'End', 'End', 0, 35);
+  await client.poll("document.querySelector('.work-drawer').getBoundingClientRect().width===420", '900px dock reaches its maximum without consuming reading pane');
+  // A renderer-only running-task fixture checks control geometry; no process or paid call is started.
+  await client.evaluate("(()=>{const toolbar=document.querySelector('.codex-toolbar');toolbar.dataset.phase='running';const stop=document.createElement('button');stop.type='button';stop.className='btn icon ghost codex-stop runtime-stop';stop.setAttribute('aria-label','Stop task');stop.textContent='■';stop.addEventListener('click',()=>window.__runtimeStopClicked=true);toolbar.append(stop);document.querySelector('.topbar-actions').classList.add('has-codex-task')})()");
+  const narrowControls=await client.evaluate("(()=>{const header=document.querySelector('.topbar').getBoundingClientRect();return [...document.querySelectorAll('.topbar button')].map(item=>{const rect=item.getBoundingClientRect();return{label:item.getAttribute('aria-label')||item.textContent,left:rect.left,right:rect.right,top:rect.top,bottom:rect.bottom,width:rect.width,height:rect.height,inside:rect.left>=header.left-1&&rect.right<=header.right+1&&rect.top>=header.top-1&&rect.bottom<=header.bottom+1}}).filter(item=>item.width>0&&item.height>0)})()");
+  assert(narrowControls.every(item=>item.inside), `Narrow task toolbar must retain all visible controls inside its bounds: ${JSON.stringify(narrowControls)}`);
+  const stopPoint=await client.evaluate("(()=>{const r=document.querySelector('.runtime-stop').getBoundingClientRect();return{x:r.x+r.width/2,y:r.y+r.height/2}})()");
+  for(const type of ['mousePressed','mouseReleased']) await client.send('Input.dispatchMouseEvent',{type,...stopPoint,button:'left',buttons:type==='mousePressed'?1:0,clickCount:1});
+  assert(await client.evaluate('window.__runtimeStopClicked===true'),'Stop control must remain clickable');
+  await client.click('.reader-tools > button:last-child');
+  await client.poll("!!document.querySelector('.modal')", 'settings remains reachable beside narrow task controls');
+  await client.escape();
+  await client.capture('11b-workbench-900-running-task-fixture');
+  await client.evaluate("document.querySelector('.runtime-stop').remove();document.querySelector('.topbar-actions').classList.remove('has-codex-task');document.querySelector('.codex-toolbar').removeAttribute('data-phase')");
+  await client.click('.work-drawer-close');
+  await viewport(client, 1440);
+  if (await client.evaluate("!!document.querySelector('.topbar button[aria-label=\"Show sidebar\"]')")) await client.click('.topbar button[aria-label="Show sidebar"]');
+  await viewport(client, 1440);
+  report.checks.push('52px one-line header; sidebar space switch becomes a collapsed chip; one dock switches Notes/AI/Words without shifting the passage; native dragging preserves reading anchor; 1000px viewport fits without overlap');
+  report.dockGeometry = { before, resized };
+}
+async function verifyAppearance(client) {
+  const appearance = async selector => {
+    if (!await client.evaluate("!!document.querySelector('.reading-options-popover')")) await client.click('.reading-options > button');
+    await client.click(selector);
+  };
+  const palette = {};
+  await client.send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-color-scheme', value: 'dark' }] });
+  for (const theme of ['system','paper','sepia','gray','black']) {
+    await appearance(`[data-theme-choice=${theme}]`);
+    await client.poll(`document.querySelector('.app').dataset.theme===${quoted(theme)}`, `theme ${theme} is applied`);
+    palette[theme] = await client.evaluate("({paper:getComputedStyle(document.body).backgroundColor,ink:getComputedStyle(document.body).color,scheme:getComputedStyle(document.documentElement).colorScheme})");
+  }
+  assert.equal(palette.system.scheme, 'dark'); assert.equal(palette.paper.scheme, 'light');
+  assert.equal(new Set(['paper','sepia','gray','black'].map(key=>palette[key].paper)).size,4,'Four explicit palettes must be visually distinct');
+  await appearance('[data-theme-choice=system]');
+  await client.send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-color-scheme', value: 'light' }] });
+  await client.poll("getComputedStyle(document.documentElement).colorScheme==='light'", 'System follows OS scheme through native CSS');
+  for (const [font, expected] of [['serif','Iowan'],['sans','PingFang'],['kaiti','Kaiti']]) {
+    await appearance(`[data-font-choice=${font}]`);
+    await client.poll(`getComputedStyle(document.querySelector('.blk[data-lang=source]')).fontFamily.includes(${quoted(expected)})`, `${font} reaches the actual prose`);
+  }
+  const originalLine = await client.evaluate("parseFloat(getComputedStyle(document.querySelector('.blk[data-lang=source]:not(.h)')).lineHeight)");
+  await client.evaluate("(()=>{const input=document.querySelector('.reading-line-height input');Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(input,'2.1');input.dispatchEvent(new Event('input',{bubbles:true}));input.dispatchEvent(new Event('change',{bubbles:true}))})()");
+  await client.poll("window.api.getState().then(state=>state.prefs.lineHeight===2.1)", 'line spacing persists from the real range input');
+  assert((await client.evaluate("parseFloat(getComputedStyle(document.querySelector('.blk[data-lang=source]:not(.h)')).lineHeight)"))>originalLine);
+  await clickText(client, '.reading-setting button', 'Wide');
+  await client.poll("document.querySelector('.app').dataset.width==='wide'", 'wide reading column applied');
+  const wide = await client.evaluate("getComputedStyle(document.querySelector('.reader')).maxWidth");
+  await clickText(client, '.reading-setting button', 'Narrow');
+  await client.poll("document.querySelector('.app').dataset.width==='narrow'", 'narrow reading column applied');
+  const narrow = await client.evaluate("getComputedStyle(document.querySelector('.reader')).maxWidth");
+  assert(parseFloat(narrow)<parseFloat(wide), 'Reading column options must change the real CSS width');
+  await appearance('[data-theme-choice=sepia]');
+  await client.capture('12-reading-appearance-controls');
+  await client.escape();
+  report.appearance = { palette, narrow, wide, preserved: { theme:'sepia',fontFamily:'kaiti',lineHeight:2.1,readingWidth:'narrow' } };
+  report.checks.push('All five themes reach body and portals, System tracks CSS media, three typefaces change actual prose, line-spacing slider and column-width buttons update persisted reading preferences');
+}
+
+async function verifyLocatedReveal(client, source) {
+  const documentId=(await client.evaluate(`window.api.openDoc(${quoted(source)})`)).documentId;
+  const targets = [{ blockId:'p2', quote:'第二段保留自己的锚点，方便跨段批注。' }, { blockId:'title', quote:'甲篇审稿演示' }];
+  for (const target of targets) await client.evaluate(`window.api.saveNote(${quoted(source)},${quoted({id:crypto.randomUUID(),blockId:target.blockId,blockKey:`id:${target.blockId}`,quote:target.quote,quoteLang:'zh',comment:'Runtime translation location fixture',status:'open',createdAt:new Date().toISOString()})},${quoted(documentId)})`);
+  await client.evaluate("window.api.setPrefs({mode:'bilingual',bilingualLayout:'reveal'})"); await client.reload();
+  await client.poll("!!document.querySelector('.pairs.layout-reveal')", 'reveal layout opens for locating translated notes');
+  await client.click('.topbar .panel-toggle');
+  for (const target of targets) {
+    await client.evaluate(`(()=>{const quote=[...document.querySelectorAll('.work-drawer .note button.quote')].find(item=>item.textContent===${quoted(target.quote)});if(!quote)throw Error('Missing fixture translation note');quote.click()})()`);
+    const selector = `[data-key="id:${target.blockId}"][data-lang="zh"]`;
+    await client.poll(`document.querySelector(${quoted(selector)})?.closest('details')?.open===true`, 'locating a translated note expands its hidden translation');
+    const point = await client.evaluate(`(()=>{const r=document.querySelector(${quoted(selector)}).getBoundingClientRect();return{x:r.x+r.width/2,y:r.y+r.height/2}})()`);
+    await client.send('Input.dispatchMouseEvent',{type:'mouseMoved',...point});
+    await client.send('Input.dispatchMouseEvent',{type:'mouseMoved',x:880,y:25});
+    await client.evaluate('document.activeElement?.blur();new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)))');
+    assert(await client.evaluate(`document.querySelector(${quoted(selector)}).closest('details').open`),'A located translation must stay pinned after pointer leave and focus changes');
+  }
+  await client.capture('14-reveal-note-locates-translated-title');
+  await client.click('.work-drawer-close');
+  report.checks.push('Locating translated paragraph and title notes in Reveal opens and pins their translations across pointer leave and focus updates');
+}
+
 async function main() {
   await fs.mkdir(evidenceRoot, { recursive: true });
   run = await fs.mkdtemp(path.join(evidenceRoot, 'run-')); report.run = run;
@@ -245,12 +375,14 @@ async function main() {
   const library = path.join(temporary, 'Bilingual review fixtures');
   const other = path.join(temporary, 'Other test space');
   const source = path.join(library, '01-alpha.md'), translation = path.join(library, '01-alpha.zh.md'), second = path.join(library, '02-beta.md'), secondZh = path.join(library, '02-beta.zh.md');
+  const longSource = path.join(library, '04-long.md');
   const independent = path.join(library, '03-independent.md'), independentZh = path.join(library, '03-independent.zh.md');
   const text = '<!-- block:title -->\n# Alpha review article\n\n<!-- block:p1 -->\nAlphaNeedle introduces **structured review** across original local files.\n\n<!-- block:p2 -->\nThe second paragraph keeps its own anchor and a clear review sentence.\n\n<!-- block:p3 -->\nThis third paragraph is reserved for a small local wording edit.\n';
   const chinese = '<!-- block:title -->\n# 甲篇审稿演示\n\n<!-- block:p1 -->\nAlphaNeedle 展示如何审阅本地原稿。\n\n<!-- block:p2 -->\n第二段保留自己的锚点，方便跨段批注。\n\n<!-- block:p3 -->\n第三段用于微调文字。\n';
   const sources = new Map([[source, text], [translation, chinese], [second, text.replaceAll('Alpha', 'Beta').replaceAll('alpha', 'beta')], [secondZh, chinese.replaceAll('Alpha', 'Beta').replaceAll('甲', '乙')],
     [independent, '# Independent reading\n\n' + Array.from({ length: 20 }, (_, index) => `A source-only passage ${index} for independent column scrolling. ` + 'The source is much longer. '.repeat(6)).join('\n\n')],
     [independentZh, Array.from({ length: 3 }, (_, index) => '```text\n' + `中文独立内容 ${index}\n`.repeat(12) + '```').join('\n\n')],
+    [longSource, '# Long reading position fixture\n\n' + Array.from({length:30},(_,index)=>`<!-- block:long-${index} -->\n` + `Paragraph ${index} anchors a long reading test. ` + 'The current passage should remain visible when tools change width. '.repeat(6)).join('\n\n')],
     [path.join(other, 'article.md'), '# Other space article\n\nAn isolated second project.']]);
   let application, client;
   try {
@@ -279,6 +411,9 @@ async function main() {
     const note = savedReview.notes.find(note => note.comment === comment);
     assert.equal(note.quoteRange.length, 2, 'Cross-paragraph note must persist both fragments');
     assert.deepEqual(note.quoteRange.map(fragment => fragment.blockId), ['p1', 'p2']);
+    const draftStorageKey='md-duck:note-draft:v2:'+encodeURIComponent(JSON.stringify([source,'source','id','p1']));
+    await client.poll(`(()=>{const value=localStorage.getItem(${quoted(draftStorageKey)});return value!==null&&JSON.parse(value).draft===null})()`, 'saved cross-paragraph note clears its persisted draft tombstone');
+    report.savedNoteDraftCleared=true;
     assert(note.quoteRange.every(fragment => fragment.quote && fragment.quoteAnchor && fragment.quoteAnchor.end > fragment.quoteAnchor.start));
     assert.equal(await client.evaluate("document.querySelectorAll('[data-lang=source] .note-dot').length"), 2, 'Both article paragraphs must show their shared annotation');
     await client.capture('03-saved-note-and-two-anchors');
@@ -291,8 +426,7 @@ async function main() {
     assert(prompt.includes('01-alpha.md') && prompt.includes(note.id) && prompt.includes('p1') && prompt.includes('p2'), 'AI draft must carry article, note identity and both paragraph anchors');
     assert.equal((await client.evaluate(`window.api.getCodexTask(${quoted(firstSpace)})`)).task, null, 'Opening a note-based AI draft must not start a task');
     await client.capture('04-notes-to-ai-draft');
-    await client.click('.codex-panel-heading button');
-    if (await client.evaluate("!!document.querySelector('.review-notes')")) await client.click('.review-notes .notes-head button[aria-label="Close"]');
+    await client.click('.work-drawer-close');
     report.checks.push('NotesPanel prepares a scoped AI draft with quotations and block IDs; no CLI task or API generation is started');
 
     await command(client, 'f');
@@ -356,9 +490,27 @@ async function main() {
     await client.capture('08-independent-reading-columns');
     report.checks.push('Three bilingual layouts render real side-by-side, interleaved and reveal positions; Alt+T reveals translations; structurally different documents use independently scrollable columns');
 
+    await verifyWorkbench(client, longSource);
+    await verifyAppearance(client);
+    await openArticle(client, source, 'Alpha review article');
+    await client.evaluate("document.querySelector('.scroll').scrollTop=0");
+    const statusPlacement = await client.evaluate("(()=>{const header=document.querySelector('.doc-header').getBoundingClientRect(),row=document.querySelector('.article-status-row').getBoundingClientRect();return{headerBottom:header.bottom,statusTop:row.top,oldBars:document.querySelectorAll('.main > .change-review,.main > .translation-notice,.main > .pairing-status').length}})()");
+    assert(statusPlacement.statusTop >= statusPlacement.headerBottom-1, 'Status chips belong beneath the document header');
+    assert.equal(statusPlacement.oldBars,0,'Old stacked bars must be removed from above the article');
+    await client.evaluate("(()=>{const button=[...document.querySelectorAll('.article-status-chip')].find(item=>/change/i.test(item.textContent));if(!button)throw Error('Missing change status chip');button.click()})()");
+    await client.poll("!!document.querySelector('body > .article-status-dialog[open]')", 'change capsule opens a portal dialog');
+    assert.equal(await client.evaluate("getComputedStyle(document.querySelector('.article-status-dialog')).backgroundColor"),'rgb(244, 234, 213)','Portaled status dialog must inherit the selected sepia palette');
+    await client.capture('13-status-dialog-inherits-theme');
+    await client.escape();
+    report.checks.push('Status capsules sit below the title without stacked top banners; the change capsule opens its full review dialog and inherits theme colors outside the app root');
+    await verifyLocatedReveal(client, source);
     await client.evaluate(`window.api.openPath(${quoted(other)})`); await client.reload();
     const secondSpace = (await client.state()).activeSpaceId;
     assert.notEqual(secondSpace, firstSpace);
+    const otherPrefs=(await client.state()).prefs;
+    for(const [key,value] of Object.entries(report.appearance.preserved)) assert.equal(otherPrefs[key],value, `Global ${key} must survive switching spaces`);
+    await client.poll("document.querySelector('.app').dataset.theme==='sepia'&&document.querySelector('.app').dataset.font==='kaiti'", 'global appearance reaches the second space');
+    report.checks.push('Theme, font, line spacing and column width persist across two isolated spaces');
     await command(client, 'k'); await client.poll("!!document.querySelector('.quick-switch[open]')", 'quick switch opens in second space');
     await fill(client, '.quick-switch input', 'Bilingual review fixtures');
     await key(client, 'Enter', 'Enter', 0, 13);

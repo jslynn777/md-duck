@@ -58,7 +58,7 @@ export function SpaceSwitcher({ ui, spaces, activeSpaceId, pendingId, onSwitch, 
   useEffect(() => { setItems(spaces) }, [spaces])
   useLayoutEffect(() => {
     if (!open) return
-    const place = () => { const rect = trigger.current?.getBoundingClientRect(); if (rect) setPosition({ top: rect.bottom + 7, right: Math.max(10, window.innerWidth - rect.right) }) }
+    const place = () => { const rect = trigger.current?.getBoundingClientRect(); if (rect) setPosition({ top: rect.bottom + 7, right: Math.min(Math.max(10, window.innerWidth - rect.right), Math.max(10, window.innerWidth - 358)) }) }
     place()
     window.addEventListener('resize', place)
     return () => window.removeEventListener('resize', place)

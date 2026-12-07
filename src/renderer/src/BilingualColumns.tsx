@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import type { UiLang } from '../../shared/types'
 import './bilingual-reading.css'
 
@@ -43,7 +43,16 @@ export function BilingualColumns({ source, translation, sourceLabel, translation
 
 export function RevealTranslation({ children, revealAll, label }: { children: ReactNode; revealAll: boolean; label: string }) {
   const [hovered, setHovered] = useState(false), [pinned, setPinned] = useState(false)
-  return <details className="pair-translation" open={revealAll || hovered || pinned}
+  const details = useRef<HTMLDetailsElement>(null)
+  useLayoutEffect(() => {
+    const element = details.current
+    // Register before the parent's pending article jump runs; keep a located
+    // passage visible after React updates its highlighting or reading mode.
+    const reveal = () => setPinned(true)
+    element?.addEventListener('duck:reveal-translation', reveal)
+    return () => element?.removeEventListener('duck:reveal-translation', reveal)
+  }, [])
+  return <details ref={details} className="pair-translation" open={revealAll || hovered || pinned}
     onPointerEnter={() => setHovered(true)} onPointerLeave={() => setHovered(false)}
     onFocus={() => setHovered(true)} onBlur={e => { if (!e.currentTarget.contains(e.relatedTarget)) setHovered(false) }}>
     <summary onClick={e => { e.preventDefault(); setPinned(value => !value) }}>{label}</summary><div>{children}</div>

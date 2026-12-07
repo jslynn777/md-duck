@@ -167,19 +167,27 @@ export function isNoteDraftStorageKey(key: string | null): boolean {
   return key === null || key === STORAGE_KEY || key.startsWith(ENTRY_PREFIX) || key.startsWith(COMMIT_PREFIX)
 }
 
+/** Schema order, rather than object insertion order, defines the saved draft revision. */
+function draftFingerprint(draft: NoteDraft | null | undefined): string {
+  if (!draft) return 'null'
+  const anchor = (value: QuoteAnchor | undefined) => validQuoteAnchor(value) ? [value.start, value.end, value.prefix, value.suffix] : null
+  return JSON.stringify([draft.quote, draft.comment, anchor(draft.quoteAnchor),
+    draft.quoteRange?.map(part => [part.blockId, part.blockKey, part.quote, anchor(part.quoteAnchor)]) ?? null])
+}
+
 /** Separate keys prevent two space windows from replacing one another's entire draft map. */
 export function writeNoteDraftChanges(storage: Pick<Storage, 'getItem' | 'setItem'>, previous: NoteDrafts, next: NoteDrafts): boolean {
   try {
     const legacy = storage.getItem(STORAGE_KEY)
     if (legacy !== null && storage.getItem(LEGACY_BACKUP) === null) storage.setItem(LEGACY_BACKUP, legacy)
-    const changed = [...new Set([...Object.keys(previous), ...Object.keys(next)])].filter(key => JSON.stringify(previous[key]) !== JSON.stringify(next[key]))
+    const changed = [...new Set([...Object.keys(previous), ...Object.keys(next)])].filter(key => draftFingerprint(previous[key]) !== draftFingerprint(next[key]))
     const transaction = changed.length > 1 ? crypto.randomUUID() : null
     const prior = new Map<string, NoteDraft | null>()
     // Check all records before staging a batch; another window's newer draft is never replaced.
     for (const key of changed) {
       const raw = storage.getItem(ENTRY_PREFIX + encodeURIComponent(key))
       const value = raw === null ? previous[key] ?? null : entryDraft(storage, raw)
-      if (JSON.stringify(value) !== JSON.stringify(previous[key] ?? null) && JSON.stringify(value) !== JSON.stringify(next[key] ?? null)) return false
+      if (draftFingerprint(value) !== draftFingerprint(previous[key]) && draftFingerprint(value) !== draftFingerprint(next[key])) return false
       prior.set(key, value)
     }
     // Stage destination values first as an additional safeguard for interrupted relocations.
@@ -198,7 +206,7 @@ export function writeNoteDraftChanges(storage: Pick<Storage, 'getItem' | 'setIte
 export function mergeNoteDraftChanges(previous: NoteDrafts, local: NoteDrafts, incoming: NoteDrafts): NoteDrafts {
   const merged = { ...incoming }
   for (const key of new Set([...Object.keys(previous), ...Object.keys(local)])) {
-    if (JSON.stringify(previous[key]) === JSON.stringify(local[key])) continue
+    if (draftFingerprint(previous[key]) === draftFingerprint(local[key])) continue
     if (local[key]) setDraft(merged, key, local[key])
     else delete merged[key]
   }

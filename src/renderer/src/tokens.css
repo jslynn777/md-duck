@@ -1,0 +1,181 @@
+/* Shared surface, type and control vocabulary. Explicit themes also reach portal dialogs. */
+:root {
+  --paper: #fbfaf7;
+  --paper-raised: #ffffff;
+  --panel: #f3f0e9;
+  --panel-2: #eae5db;
+  --ink: #23201b;
+  --ink-soft: #625c51;
+  --ink-faint: #70675b;
+  --line: #e4ddcf;
+  --line-strong: #d3c9b6;
+  --accent: #b8452f;
+  --on-accent: #fff;
+  --accent-soft: #f3ded4;
+  --accent-ink: #8f3623;
+  --gold: #967121;
+  --selection-bg: #dbe6d5;
+  --selection-ink: #243020;
+  --word-focus-bg: #e7eddf;
+  --note-highlight: #f2e8c8;
+  --note-highlight-active: #e8dba7;
+  --reading-focus: color-mix(in srgb, var(--ink) 3%, transparent);
+  --sidebar-selected: #e5e8e3;
+  --sidebar-selected-ink: #242923;
+  --hover: color-mix(in srgb, var(--ink) 5%, transparent);
+  --good: #3f7a52;
+  --warn: #906012;
+  --bad: #a23a2b;
+  --overlay: rgb(20 18 16 / 42%);
+  --radius-xs: 4px;
+  --radius-sm: 6px;
+  --radius-md: 10px;
+  --radius-lg: 14px;
+  --radius-pill: 999px;
+  --radius: var(--radius-md);
+  --control-height: 32px;
+  --text-xs: 12px;
+  --text-sm: 13px;
+  --text-md: 14px;
+  --shadow: 0 12px 32px rgb(35 32 27 / 13%);
+  --shadow-sm: 0 2px 8px rgb(35 32 27 / 8%);
+  --serif: "Iowan Old Style", "Palatino Linotype", Palatino, "Songti SC", Georgia, serif;
+  --serif-zh: "Songti SC", "STSong", "Noto Serif CJK SC", "Source Han Serif SC", serif;
+  --sans: -apple-system, "SF Pro Text", "PingFang SC", "Noto Sans CJK SC", "Microsoft YaHei", sans-serif;
+  --kaiti: "Kaiti SC", "STKaiti", "KaiTi", "楷体", "Noto Serif CJK SC", serif;
+  --mono: "SF Mono", ui-monospace, "JetBrains Mono", Menlo, Consolas, monospace;
+  --reading-font: var(--serif);
+  --reading-font-zh: var(--serif-zh);
+  --reading-line-height: 1.8;
+  --reading-width: 48rem;
+  --reading-width-parallel: 82rem;
+  --code-keyword: #923d6c;
+  --code-string: #377348;
+  --code-number: #975b20;
+  --code-comment: #706b63;
+  --code-property: #285b93;
+  --code-tag: #974531;
+  color-scheme: light;
+}
+
+/* Only System responds to the OS. No JavaScript colour-scheme listener is needed. */
+@media (prefers-color-scheme: dark) {
+  :root:not(:has(.app[data-theme]:not([data-theme="system"]))) {
+  --paper: #242628;
+  --paper-raised: #2c2e30;
+  --panel: #202224;
+  --panel-2: #35383a;
+  --ink: #eceae4;
+  --ink-soft: #bbbcb8;
+  --ink-faint: #a2a49f;
+  --line: #3b3e40;
+  --line-strong: #515558;
+  --accent: #ee9479;
+  --on-accent: #231b16;
+  --accent-soft: #4b332c;
+  --accent-ink: #f7b19a;
+  --gold: #d6b46a;
+  --selection-bg: #485b4c;
+  --selection-ink: #f4f4ec;
+  --word-focus-bg: #354039;
+  --note-highlight: #514a33;
+  --note-highlight-active: #685c39;
+  --sidebar-selected: #3d4441;
+  --sidebar-selected-ink: #f5f6f3;
+  --good: #87c49a;
+  --warn: #e2bb73;
+  --bad: #f09c90;
+  --overlay: rgb(0 0 0 / 54%);
+  --shadow: 0 12px 32px rgb(0 0 0 / 30%);
+  --shadow-sm: 0 2px 8px rgb(0 0 0 / 24%);
+  --code-keyword: #e6a0cb;
+  --code-string: #9acb9e;
+  --code-number: #e7bd85;
+  --code-comment: #a7aba4;
+  --code-property: #a1c1ed;
+  --code-tag: #efa896;
+  color-scheme: dark;
+  }
+}
+
+:root:has(.app[data-theme="gray"]),
+:root:has(.app[data-theme="black"]) {
+  --paper: #242628;
+  --paper-raised: #2c2e30;
+  --panel: #202224;
+  --panel-2: #35383a;
+  --ink: #eceae4;
+  --ink-soft: #bbbcb8;
+  --ink-faint: #a2a49f;
+  --line: #3b3e40;
+  --line-strong: #515558;
+  --accent: #ee9479;
+  --on-accent: #231b16;
+  --accent-soft: #4b332c;
+  --accent-ink: #f7b19a;
+  --gold: #d6b46a;
+  --selection-bg: #485b4c;
+  --selection-ink: #f4f4ec;
+  --word-focus-bg: #354039;
+  --note-highlight: #514a33;
+  --note-highlight-active: #685c39;
+  --sidebar-selected: #3d4441;
+  --sidebar-selected-ink: #f5f6f3;
+  --good: #87c49a;
+  --warn: #e2bb73;
+  --bad: #f09c90;
+  --overlay: rgb(0 0 0 / 54%);
+  --shadow: 0 12px 32px rgb(0 0 0 / 30%);
+  --shadow-sm: 0 2px 8px rgb(0 0 0 / 24%);
+  --code-keyword: #e6a0cb;
+  --code-string: #9acb9e;
+  --code-number: #e7bd85;
+  --code-comment: #a7aba4;
+  --code-property: #a1c1ed;
+  --code-tag: #efa896;
+  color-scheme: dark;
+}
+
+:root:has(.app[data-theme="sepia"]) {
+  --paper: #f4ead5;
+  --paper-raised: #fcf5e6;
+  --panel: #ede2cb;
+  --panel-2: #e4d5b9;
+  --ink: #372e23;
+  --ink-soft: #665742;
+  --ink-faint: #75644e;
+  --line: #dfd0b2;
+  --line-strong: #c9b796;
+  --selection-bg: #d9dfc4;
+  --sidebar-selected: #e0dfc9;
+  --note-highlight: #e9d8aa;
+  --note-highlight-active: #ddc58a;
+}
+:root:has(.app[data-theme="black"]) {
+  --paper: #111111;
+  --paper-raised: #1a1a1a;
+  --panel: #161616;
+  --panel-2: #272727;
+  --ink: #e5e3dd;
+  --ink-soft: #b9b7b1;
+  --ink-faint: #9f9d97;
+  --line: #2d2d2d;
+  --line-strong: #464646;
+  --sidebar-selected: #303530;
+}
+:root:has(.app[data-font="sans"]) {
+  --reading-font: var(--sans);
+  --reading-font-zh: var(--sans);
+}
+:root:has(.app[data-font="kaiti"]) {
+  --reading-font: var(--kaiti);
+  --reading-font-zh: var(--kaiti);
+}
+:root:has(.app[data-width="narrow"]) {
+  --reading-width: 42rem;
+  --reading-width-parallel: 72rem;
+}
+:root:has(.app[data-width="wide"]) {
+  --reading-width: 58rem;
+  --reading-width-parallel: 96rem;
+}

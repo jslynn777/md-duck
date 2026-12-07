@@ -243,6 +243,30 @@ describe('independent draft records across space windows', () => {
     expect(writeNoteDraftChanges(saved, before, { a: updated, b: second })).toBe(true)
     expect(readNoteDrafts(saved)).toEqual({ a: updated, b: second })
   })
+  it('updates and removes a saved cross-paragraph draft after normalization changes property order', () => {
+    const saved = storage()
+    const draft = { quote: 'First. Second.', comment: 'Revise both', quoteAnchor: { start: 0, end: 6, prefix: '', suffix: '' }, quoteRange: [
+      {blockId:'a',blockKey:'id:a',quote:'First.',quoteAnchor:{start:0,end:6,prefix:'',suffix:''}},
+      {blockId:'b',blockKey:'id:b',quote:'Second.'}
+    ] }
+    expect(writeNoteDraftChanges(saved, {}, {a:draft})).toBe(true)
+    const updated = {...draft, comment:'Refine this connection'}
+    expect(writeNoteDraftChanges(saved, {a:draft}, {a:updated})).toBe(true)
+    expect(readNoteDrafts(saved)).toEqual({a:updated})
+    expect(writeNoteDraftChanges(saved, {a:updated}, {})).toBe(true)
+    expect(readNoteDrafts(saved)).toEqual({})
+  })
+  it('does not mistake normalized property order for a local edit or discard another window’s newer range', () => {
+    const a = {quote:'One. Two.',comment:'Review',quoteRange:[{blockId:'a',blockKey:'id:a',quote:'One.'},{blockId:'b',blockKey:'id:b',quote:'Two.'}]}
+    const normalized = {quoteRange:a.quoteRange,comment:a.comment,quote:a.quote}
+    const newer = {...a,comment:'Newer opinion',quoteRange:[a.quoteRange[0],{...a.quoteRange[1],quote:'Second.'}]}
+    expect(mergeNoteDraftChanges({a}, {a:normalized}, {a:newer})).toEqual({a:newer})
+    const saved = storage()
+    expect(writeNoteDraftChanges(saved, {}, {a})).toBe(true)
+    expect(writeNoteDraftChanges(saved, {a}, {a:newer})).toBe(true)
+    expect(writeNoteDraftChanges(saved, {a:normalized}, {})).toBe(false)
+    expect(readNoteDrafts(saved)).toEqual({a:newer})
+  })
   it('rejects stale writes to the same draft without replacing the newer value', () => {
     const saved = storage(), first = { quote: 'a', comment: 'first' }, newer = { quote: 'a', comment: 'newer' }, stale = { quote: 'a', comment: 'stale edit' }
     writeNoteDraftChanges(saved, {}, { a: first })

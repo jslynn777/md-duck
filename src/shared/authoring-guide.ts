@@ -74,7 +74,7 @@ export function getAuthoringPrompt(language: UiLang): string {
 文章库位置：[填写我指定的本地文件夹；不知道时先问我]
 语言：[原稿语言（如法语或英语）+ 简体中文对照；也可改为只写单语]
 
-请按下面的 MD Duck 规则写作。我会用自己的 AI 或编辑器写文件，在 MD Duck 中阅读，把需要修改的段落截图或复制给你，也可以集中整理成批注。MD Duck 直接读取本地 Markdown 文件，不需要导入数据库，也不要求你连接它的 API。正文由你或我的编辑器修改；MD Duck 不负责正文编辑或发布到网站。
+请按下面的 MD Duck 规则写作。我会用自己的 AI 或编辑器写文件，在 MD Duck 中阅读，把需要修改的段落截图或复制给你，也可以集中整理成批注。MD Duck 直接读取本地 Markdown 文件，不需要导入数据库，也不要求你连接它的 API。正文主要由你或我的编辑器修改；我也可以在 MD Duck 微调单段并审阅词级改动，发布仍由我单独确认。
 
 1. 文件存放
 - 几篇零散的纯文字文章可以直接放在文章库根目录，例如 ideas.md、meeting-notes.md，不必每篇建文件夹。文章多了按系列分子文件夹；有译文或图片时，推荐每篇一个独立文件夹，便于一起整理。MD Duck 不会自动给文章分类，沿用我指定的组织方式。
@@ -113,7 +113,7 @@ Article count and order: [for example, 10 articles; propose the series outline f
 Library location: [the local folder I specify; ask if you do not know it]
 Languages: [Source language (e.g. French or English) + Simplified Chinese companion; or specify a single language]
 
-Write for this MD Duck workflow: I write files with my preferred AI or editor, read in MD Duck, then send you a screenshot or copied passage with a revision request. I can also collect comments for a batch of changes. MD Duck reads local Markdown files directly. There is no database import or MD Duck API connection to set up. You or my editor change the text; MD Duck does not edit article text or publish to a website.
+Write for this MD Duck workflow: I write files with my preferred AI or editor, read in MD Duck, then send you a screenshot or copied passage with a revision request. I can also collect comments for a batch of changes. MD Duck reads local Markdown files directly. There is no database import or MD Duck API connection to set up. You or my editor produce the text; I can also make small paragraph edits and inspect word-level revisions in MD Duck. Publishing remains a separate, explicitly confirmed step.
 
 1. Store the files
 - A few standalone text articles can live directly in the library root, such as ideas.md and meeting-notes.md; they do not each need a folder. Group a larger collection by series. An individual article folder is useful when it has a translation or images, so they can move together. MD Duck does not classify articles automatically; follow the organization I specify.

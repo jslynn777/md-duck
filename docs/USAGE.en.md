@@ -4,7 +4,7 @@
 
 Write with the AI you already use, save the article locally and read it in MD Duck. If a passage feels vague, send a screenshot or copied text to your AI with a specific request. Save the revision and return to read it again. When you are satisfied, publish with your usual tools or an AI authorized to use your CMS, while keeping the article locally.
 
-MD Duck handles reading and review. Your editor or AI changes the text, and your own publishing tools handle publication. Use bilingual comparison, comments, word lookup and speech when useful. This writing workflow needs no AI key in MD Duck and does not require a particular AI provider. Beta.10 also offers optional local Codex tasks in the current space, as described below.
+MD Duck handles reading, paragraph review and small local edits. Your editor or AI produces the full draft, and your own publishing tools handle publication. Use bilingual comparison, comments, word lookup and speech when useful. This writing workflow needs no AI key in MD Duck and does not require a particular AI provider. Version 0.2.0 also offers Codex, Claude Code, Gemini CLI and built-in API revision in the current space, as described below.
 
 ## Start with one article
 
@@ -19,9 +19,9 @@ You can also open one ordinary Markdown file. Series folders, translations and b
 
 ## Switch article spaces by local folder
 
-Each independent local folder is one space. Adding it does not copy or classify its articles. Click the space name at the top right and choose **Add folder…** for everyday drafts, series guides or other folders. Related articles can share one space with subfolders. Do not register overlapping parent and child folders.
+Each independent local folder is one space. Adding it does not copy or classify its articles. Click the space name at the top of the sidebar (or top left when the sidebar is collapsed) and choose **Add folder…** for everyday drafts, series guides or other folders. Related articles can share one space with subfolders. Do not register overlapping parent and child folders.
 
-Each space keeps its last article, reading position, font size, reading mode and sidebar preferences; AI service configuration is shared by the app. **Manage spaces** lets you change the display name, open a separate window, locate a moved folder or remove its shortcut. A display-name change does not rename the folder. Removing a shortcut preserves articles, translations, annotations and reading records; re-adding the same folder restores its space.
+Each space keeps its article, reading position, reading mode, bilingual layout and sorting. UI language, theme, font, size, line spacing, width, speech voice and speed are shared across spaces, as is AI service configuration. **Manage spaces** lets you change the display name, open a separate window, locate a moved folder or remove its shortcut. A display-name change does not rename the folder. Removing a shortcut preserves articles, translations, annotations and reading records; re-adding the same folder restores its space.
 
 Download the [three-space example](https://mdduck.com/examples/md-duck-spaces.zip), extract it and add `Daily Drafts`, `Series Guides` and `Bilingual Review` separately. Do not also add the outer folder. Space identities and reading records belong to this computer: sync or copy files yourself, then add the folders on another computer. Do not reuse another computer’s opening links.
 
@@ -29,12 +29,12 @@ Download the [three-space example](https://mdduck.com/examples/md-duck-spaces.zi
 
 Enter the target space, open an article and choose **Give to AI → Instructions for other AI**. Copy this into your AI conversation. It contains the actual folder, relative article path, local space ID and a link back to the article. Add a specific change request. An AI with local access can save the original file; otherwise, it should return complete content for you to save. Preserve existing block markers, translations and image paths; leave `.review/`, `.mdduck/` and app settings alone.
 
-To start a task directly from MD Duck, first install and sign in to Codex CLI. Windows also needs Codex’s sandbox setup completed. Tasks use your local Codex login and allowance, separately from the reader’s translation API key.
+Choose an engine in the AI drawer. Codex, Claude Code and Gemini CLI require their own installation and login (Codex on Windows also needs its sandbox setup). Built-in API revision needs no CLI: configure OpenAI, Anthropic, Google Gemini, DeepSeek, OpenRouter or a custom service. CLI accounts and API allowances remain separate. Claude/Gemini and API paragraph changes are previewed before you approve an atomic write; Codex retains its sandbox and approval flow.
 
 1. Choose **Give to AI**, check the working folder, optionally include the current article and submit a specific request. The app starts an independent task without taking over an existing conversation.
 2. Answer questions and approve or reject operations in the panel. You can keep reading, annotating or switching spaces; the task’s folder stays fixed. In-app moves, archiving and translation pause during execution.
 3. When finished, check **Files updated during this task**. Files saved by another editor during the same period may also be included. Review the original and companion translation before marking the changes as viewed.
-4. **Take over** and **Stop task** wait for Codex to confirm interruption; saved changes are not undone. Closing the app interrupts its tasks, and restarting does not resume them automatically. External editors can still write files.
+4. **Take over** and **Stop task** wait for the selected task to confirm interruption; saved changes are not undone. Closing the app interrupts its tasks, and restarting does not resume them automatically. External editors can still write files.
 
 Ordinary file updates do not establish that an AI task is running. A completed task does not approve or publish the article. The [spaces and AI reference](SPACE-AI.md) explains local permissions, opening links and cross-device behavior.
 
@@ -122,7 +122,7 @@ Mark each top-level list item separately:
 
 Use two corresponding list items in Chinese. Give a whole table one marker and keep the same row and column counts on both sides. A single marker before a list does not mark every item.
 
-In bilingual mode, choose **Check whole document** and use problem locations to correct the files in your editor. The check is read-only: it does not pair or rewrite content automatically. Unmarked documents can still be read side by side. Passing the structural check does not establish that the meaning or translation is correct.
+Open the pairing status below the title to check the whole document and locate issues. Matching block IDs take priority; unmarked blocks can be paired by structure. To keep those pairings, preview and confirm **Lock current alignment** before markers are written. Very different structures use independent columns with linked reading progress. Structural pairing does not establish that meaning or translation is correct.
 
 ## A comfortable daily workflow
 
@@ -136,15 +136,34 @@ In bilingual mode, choose **Check whole document** and use problem locations to 
 ## Find the articles your AI just changed
 
 1. When saved source or translation text differs, the article shows **Updated** in the sidebar, with a count on its folder. Select **Updated** to filter the current **All** or **Archived** list while keeping your chosen order.
-2. Open the article and select **View changes** to compare the last confirmed text with the current version. Use previous and next to review each change, or locate it in the article.
+2. Open the change status below the title for word-level red deletions and green insertions. Step through changes, highlight them in the article, or revert one paragraph to the last confirmed version.
 3. After reading, select **Mark as viewed** to make the current text the starting point for the next comparison. Opening an article does not clear its marker or resolve its comments.
 
 The first record establishes a starting point without marking existing content as changed. Comparison records stay local and keep only the most recently confirmed version. Use separate copies or version control to keep every revision.
+
+## One drawer for a complete review round
+
+1. Select text across one or several paragraphs and leave a specific note. The Notes tab also locates comments and resumes unsaved drafts.
+2. **Give to AI** brings open notes, quotations, block IDs and the article path into an AI draft. Choose an engine and submit explicitly. API and Claude/Gemini paragraph changes are previewed before application.
+3. After completion, inspect related notes and red deletions / green insertions, either in the review dialog or directly in the article. Revert one change if needed. Mark the article as viewed and resolve comments only after checking.
+4. For a small wording change, use **Edit paragraph** or Cmd/Ctrl + double-click. Save the Markdown in place. If another program changed the file meanwhile, the draft is kept and the new file is not overwritten.
+5. Use the translation status to preview synchronization of changed source paragraphs. Chinese paragraph tools also offer retranslation or polish. An existing pair with no synchronization record is identified as lacking a baseline, rather than falsely reported as changed.
+
+Notes, AI and Words share one docked drawer. Drag its left edge, or focus the separator and use arrow keys, to resize. Detailed word explanations are cached per article and sentence; saved words can jump back to their source. Speech continues from the selected paragraph and offers 0.8×, 1.0× and 1.2× in its floating controls.
+
+**Reading appearance** brings five themes, three font families, font size, line spacing, three widths and side-by-side / interleaved / reveal layouts together.
 
 ## Mac and Windows controls
 
 | Action | Mac | Windows |
 | --- | --- | --- |
+| Search both languages | `⌘ F` | `Ctrl F` |
+| Quick article / space switch | `⌘ K` | `Ctrl K` |
+| Toggle sidebar | `⌘ \` | `Ctrl \` |
+| Increase / decrease / reset size | `⌘ + / - / 0` | `Ctrl + / - / 0` |
+| Previous / next article | `Option ↑ / ↓` | `Alt ↑ / ↓` |
+| Reveal / hide translations | `Option T` | `Alt T` |
+| Edit a paragraph | `⌘ double-click` | `Ctrl double-click` |
 | Open an article library | `⌘ O` | `Ctrl O` |
 | Open a single file | `⇧ ⌘ O` | `Ctrl Shift O` |
 | Copy the selected passage | `⌘ C` | `Ctrl C` |

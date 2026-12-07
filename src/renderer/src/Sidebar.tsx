@@ -7,6 +7,7 @@ import type { Doc } from './types'
 import { useT } from './i18n'
 import { LibraryPanel } from './LibraryPanel'
 import { ArticleOutline } from './ArticleOutline'
+import { SpaceSwitcher } from './SpaceSwitcher'
 
 function SidebarView({
   state,
@@ -19,7 +20,10 @@ function SidebarView({
   onFileMenu,
   onLibraryChange,
   onError,
-  onGuide
+  onGuide,
+  pendingSpaceId,
+  onSwitchSpace,
+  onAddSpace
 }: {
   state: AppState
   visible: boolean
@@ -32,13 +36,17 @@ function SidebarView({
   onLibraryChange: (change: LibraryChange) => void
   onError: (message: string) => void
   onGuide: () => void
+  pendingSpaceId?: string
+  onSwitchSpace: (id: string) => Promise<void>
+  onAddSpace: () => Promise<void>
 }) {
   const tr = useT()
   const tab = state.prefs.sidebarTab
   const folderName = state.spaces?.find(space => space.id === state.activeSpaceId)?.name ?? state.root?.split(/[/\\]/).filter(Boolean).pop() ?? tr('folderFallback')
   return (
     <aside className="sidebar" style={{ display: visible ? undefined : 'none' }}>
-      <div className="sidebar-drag" />
+      <div className="sidebar-space-heading"><div className="sidebar-drag" /><SpaceSwitcher ui={state.prefs.ui ?? 'en'} spaces={state.spaces ?? []}
+        activeSpaceId={state.activeSpaceId ?? null} pendingId={pendingSpaceId} onSwitch={onSwitchSpace} onAdd={onAddSpace} onManage={onPickRoot} /></div>
       <div className="sidebar-tabs">
         <button className={tab === 'files' ? 'on' : ''} aria-pressed={tab === 'files'} onClick={() => onPrefs({ sidebarTab: 'files' })}>
           {tr('articles')}

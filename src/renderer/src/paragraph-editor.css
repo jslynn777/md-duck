@@ -1,8 +1,8 @@
-.paragraph-editor { padding: 16px; border: 1px solid var(--line); background: var(--paper-raised); border-radius: 6px; color: var(--ink); font: 13px/1.6 var(--sans); }
+.paragraph-editor { padding: 16px; border: 1px solid var(--line); background: var(--paper-raised); border-radius: var(--radius-sm); color: var(--ink); font: 13px/1.6 var(--sans); }
 .paragraph-editor label { display: grid; gap: 8px; }
-.paragraph-editor textarea { width: 100%; min-height: 120px; resize: vertical; padding: 12px; border: 1px solid var(--line); border-radius: 4px; background: var(--paper); color: var(--ink); font: 15px/1.7 var(--sans); }
+.paragraph-editor textarea { width: 100%; min-height: 120px; resize: vertical; padding: 12px; border: 1px solid var(--line); border-radius: var(--radius-xs); background: var(--paper); color: var(--ink); font: 15px/1.7 var(--sans); }
 .paragraph-editor-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
-.paragraph-editor-actions > span { margin-right: auto; color: var(--ink-soft); font-size: 12px; }
+.paragraph-editor-actions > span { margin-right: auto; color: var(--ink-soft); font-size: var(--text-xs); }
 .paragraph-editor-error { color: var(--accent); margin: 8px 0; }
 .paragraph-editor-recovery { padding-block: 8px; margin-bottom: 8px; border-bottom: 1px solid var(--line); }
 .paragraph-editor-recovery .btn { margin: 8px 8px 0 0; }

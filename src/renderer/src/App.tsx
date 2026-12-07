@@ -26,15 +26,11 @@ import { editNoteDraftKey, listNoteDrafts, noteDraftKey, readNoteDrafts, writeNo
 import { NotesPanel } from './NotesPanel'
 import { NoteEditor, type NoteEditorTarget } from './NoteEditor'
 import { noteReadMode, resolveNoteBlock } from './note-location'
-import { ReadingOptions } from './ReadingOptions'
-import { BilingualColumns } from './BilingualColumns'
-import { ArticleOutline } from './ArticleOutline'
 import { WordPopover } from './WordPopover'
 import type { WordExplanation } from '@shared/word-help'
 import { savedWordExplanation } from './word-cache'
 import { SettingsModal } from './SettingsModal'
 import { UsageGuide } from './UsageGuide'
-import { ReviewAssociation } from './ReviewAssociation'
 import { normalizeQuoteText } from '@shared/quote-anchor'
 import { TranslationUpdate } from './TranslationUpdate'
 import type { TranslationUpdateInput } from '../../shared/translation-update'
@@ -45,7 +41,6 @@ import { sentenceForRange } from './sentence-context'
 
 import { inspectPairing } from '@shared/pairing-diagnostics'
 import { PairingCheckDialog } from './PairingCheck'
-import { LibraryPanel } from './LibraryPanel'
 import { buildLibraryTree, libraryErrorCopy, type LibraryNode } from './library-tree'
 import type { LibraryChange } from '@shared/library'
 import { relocatePath, relocateScroll } from '@shared/library-relocation'
@@ -61,6 +56,10 @@ import { useCodexTasks } from './useCodexTasks'
 import type { Doc, Popover } from './types'
 import { Sidebar } from './Sidebar'
 import { Topbar } from './Topbar'
+import { WorkDrawer, type WorkDrawerTab } from './WorkDrawer'
+import { readingPreferences } from './reading-preferences'
+import { readingGeometryChanged } from './reading-layout'
+import './workbench.css'
 import { Reader } from './Reader'
 import { WordsPanel } from './WordsPanel'
 import { SelectionPopover } from './SelectionPopover'
@@ -97,7 +96,7 @@ export function App() {
   paragraphEditingRef.current = paragraphEdit
   const [noteRequest, setNoteRequest] = useState<{id:string;spaceId:string;relativePath:string;prompt:string;noteIds:string[]}|undefined>()
   const reviewedTask = useRef('')
-  const [reviewRequest,setReviewRequest] = useState('')
+  const [reviewRequest,setReviewRequest] = useState<{sourcePath:string;token:string}|null>(null)
   const speechSequence = useRef(createContinuousReading())
   const speechBaseSpeed = useRef(1)
   const codex = useCodexTasks(state?.activeSpaceId, state?.root)
@@ -112,8 +111,7 @@ export function App() {
   const [pairingOpen, setPairingOpen] = useState(false)
   const [aiSettings, setAISettings] = useState<AISettings | null>(null)
   const [translationRequested, setTranslationRequested] = useState<string | null>(null)
-  useEffect(() => { setTranslationUpdate(null); setParagraphEdit(null); setInlineChanges(null); setNoteRequest(undefined); setReviewRequest('') }, [doc?.sourcePath, state?.activeSpaceId])
-  const [dismissedTranslations, setDismissedTranslations] = useState<Set<string>>(() => new Set())
+  useEffect(() => { setTranslationUpdate(null); setParagraphEdit(null); setInlineChanges(null); setNoteRequest(undefined); setReviewRequest(null) }, [doc?.sourcePath, state?.activeSpaceId])
   const [flash, setFlash] = useState<Set<string>>(new Set())
   const [changeFocus, setChangeFocus] = useState<{ sourcePath: string; key: string; lang: 'source' | 'zh' } | null>(null)
   const [activeNote, setActiveNote] = useState<string | null>(null)
@@ -131,7 +129,7 @@ export function App() {
   const [noteError, setNoteError] = useState('')
   const savingNoteRef = useRef(false)
   const pendingNoteSave = useRef<{ sourcePath: string; draftKey: string; target: Popover | NoteEditorTarget } | null>(null)
-  const [compactWindow, setCompactWindow] = useState(() => window.matchMedia('(max-width: 1499px)').matches)
+  const [compactWindow, setCompactWindow] = useState(() => window.matchMedia('(max-width: 1179px)').matches)
   const activeContextRef = useRef({ sourcePath: doc?.sourcePath, pop, noteEditor })
   activeContextRef.current = { sourcePath: doc?.sourcePath, pop, noteEditor }
 
@@ -142,7 +140,7 @@ export function App() {
   }, [settingsOpen, guideOpen, spacesOpen, spaceContext, pairingOpen, noteEditor, lightbox, codexOpen])
 
   useEffect(() => {
-    const query = window.matchMedia('(max-width: 1499px)')
+    const query = window.matchMedia('(max-width: 1179px)')
     const update = () => setCompactWindow(query.matches)
     query.addEventListener('change', update)
     return () => query.removeEventListener('change', update)
@@ -166,7 +164,7 @@ export function App() {
     const fallback = window.setTimeout(clear, 1500)
     return () => { live = false; window.clearTimeout(revealTimer); window.clearTimeout(fallback); animation?.cancel() }
   }, [spaceTransition])
-  const restoreRef = useRef<{ key: string; top: number } | null>(null)
+  const restoreRef = useRef<{ key: string; top: number; lang?: string }[] | null>(null)
   const editingRef = useRef(false)
   const pendingRef = useRef<DocUpdate[]>([])
   const prevText = useRef<Map<string, string>>(new Map())
@@ -254,6 +252,7 @@ export function App() {
         setStatus('')
         setDoc(null)
       }
+      if (!changedSpace && previous && readingGeometryChanged(previous.prefs, next.prefs)) captureAnchor()
       latestStateRef.current = next
       rememberSpaceRoots(next.spaces ?? [])
       restoreSpaceDraftAliases(next)
@@ -353,7 +352,6 @@ export function App() {
     pendingRef.current = pendingRef.current.filter((update) => !movedFrom.has(update.sourcePath) && !(translationMoved && update.sourcePath === context.sourcePath && update.side === 'zh'))
     setPendingJump((current) => current ? { ...current, sourcePath: relocatePath(current.sourcePath, moves) } : current)
     setTranslationRequested((current) => current ? relocatePath(current, moves) : current)
-    setDismissedTranslations((current) => new Set([...current].map((path) => relocatePath(path, moves))))
     readingPosition.relocate(latestStateRef.current?.activeSpaceId ?? latestStateRef.current?.root ?? '', path => relocatePath(path, moves))
     if (context.sourcePath && nextPath !== context.sourcePath) {
       ++documentRequest.current
@@ -416,6 +414,7 @@ export function App() {
   }, [applyAISettings])
 
   const prefs = state?.prefs
+  const appearance = readingPreferences(prefs ?? {})
   const ui: UiLang = prefs?.ui ?? 'en'
   const mode: ReadMode = doc?.zh ? prefs?.mode ?? 'source' : 'source'
   const sourceLanguage = useMemo(() => doc ? detectDocumentLanguage(doc.sourcePath, doc.sourceText, doc.source) : undefined, [doc?.sourcePath, doc?.sourceText])
@@ -423,8 +422,8 @@ export function App() {
     ? detectDocumentLanguage(doc.zhPath ?? '', doc.zhText, doc.zh ?? undefined)
     : 'zh', [doc?.zhPath, doc?.zhText])
   const readingLanguages = useMemo(() => ({ source: sourceLanguage, zh: translationLanguage }), [sourceLanguage, translationLanguage])
-  const reviewing = notesOpen || wordsOpen
-  const sidebarVisible = !!prefs?.sidebar && !(reviewing && compactWindow) && !(codexOpen && compactWindow)
+  const drawerTab: WorkDrawerTab | null = notesOpen ? 'notes' : wordsOpen ? 'words' : codexOpen ? 'ai' : null
+  const sidebarVisible = !!prefs?.sidebar && !(drawerTab && compactWindow)
   useLayoutEffect(() => {
     if (codexOpen && (notesOpen || wordsOpen)) { captureAnchor(); setCodexOpen(false) }
   }, [notesOpen, wordsOpen])
@@ -452,14 +451,7 @@ export function App() {
   const pairing = useMemo(() => pairingInput ? pairingOverview(pairingInput, aligned ?? undefined) : null, [pairingInput, aligned])
   const pairingDetails = useMemo(() => pairingOpen && pairingInput ? inspectPairing(pairingInput) : null, [pairingOpen, pairingInput])
 
-  useLayoutEffect(() => {
-    const saved = restoreRef.current
-    restoreRef.current = null
-    const root = scrollRef.current
-    if (!saved || !root) return
-    const el = root.querySelector<HTMLElement>(`[data-key="${cssEscape(saved.key)}"]`)
-    if (el) { const container = el.closest<HTMLElement>('[data-reading-column]') ?? root; container.scrollTop += el.getBoundingClientRect().top - container.getBoundingClientRect().top - saved.top }
-  }, [doc?.sourcePath, doc?.sourceText, doc?.zhText, doc?.assetVersion, mode, codexOpen, sidebarVisible])
+  useLayoutEffect(() => { restoreAnchor() }, [doc?.sourcePath, doc?.sourceText, doc?.zhText, doc?.assetVersion, mode, drawerTab, sidebarVisible, prefs?.fontSize, prefs?.fontFamily, prefs?.lineHeight, prefs?.readingWidth, prefs?.bilingualLayout])
 
   useLayoutEffect(
     () => paintNoteHighlights(scrollRef.current, doc?.notes ?? [], activeNote),
@@ -506,6 +498,11 @@ export function App() {
     if (mode !== 'bilingual' && mode !== pendingJump.lang) return
     const el = scrollRef.current?.querySelector<HTMLElement>(`[data-key="${cssEscape(pendingJump.key)}"][data-lang="${pendingJump.lang}"]`)
     if (el) {
+      // Notes and revision locations must remain visible in reveal-translation mode.
+      for (let details = el.closest<HTMLDetailsElement>('details.pair-translation'); details; details = details.parentElement?.closest<HTMLDetailsElement>('details.pair-translation') ?? null) {
+        details.open = true
+        details.dispatchEvent(new Event('duck:reveal-translation'))
+      }
       el.scrollIntoView({ block: 'center', behavior: 'instant' })
       if (!noteEditor && pendingJump.focus !== false) {
         el.tabIndex = -1
@@ -539,8 +536,8 @@ export function App() {
       const command = event.metaKey || event.ctrlKey
       if (command && event.key.toLowerCase() === 'f') { event.preventDefault(); setFindOpen(true); requestAnimationFrame(() => document.querySelector<HTMLInputElement>('.document-find input')?.focus()); if (doc?.zh) void savePrefs({mode:'bilingual'}); return }
       if (command && event.key.toLowerCase() === 'k') { event.preventDefault(); setQuickOpen(true); return }
-      if (command && event.code === 'Backslash') { event.preventDefault(); void savePrefs({sidebar: !state?.prefs.sidebar}); return }
-      if (command && ['+','=','-','0'].includes(event.key)) { event.preventDefault(); void savePrefs({fontSize: event.key === '0' ? 18 : Math.max(15, Math.min(26, (state?.prefs.fontSize ?? 18) + (event.key === '-' ? -1 : 1)))}); return }
+      if (command && event.code === 'Backslash') { event.preventDefault(); toggleSidebar(); return }
+      if (command && ['+','=','-','0'].includes(event.key)) { event.preventDefault(); void savePrefs({fontSize: event.key === '0' ? 18 : Math.max(12, Math.min(40, (state?.prefs.fontSize ?? 18) + (event.key === '-' ? -1 : 1)))}); return }
       if (event.altKey && ['ArrowUp','ArrowDown'].includes(event.key)) {
         event.preventDefault()
         const flatten = (nodes: LibraryNode[]): import('../../shared/types').LibraryEntry[] => nodes.flatMap(node => node.kind === 'article' ? [node.entry] : flatten(node.children))
@@ -558,14 +555,16 @@ export function App() {
       } else if (!event.metaKey && !event.ctrlKey && (event.key === '1' || event.key === '2' || event.key === '3')) {
         requestReadMode(event.key === '1' ? 'source' : event.key === '2' ? 'zh' : 'bilingual')
       } else if (!event.metaKey && !event.ctrlKey && !event.altKey && event.key.toLowerCase() === 'b') {
+        captureAnchor()
         setNotesOpen((v) => !v)
         setWordsOpen(false)
+        setCodexOpen(false)
       }
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [pop, noteEditor, lightbox, speech.playing, hasZh, stopSpeech, settingsOpen, pairingOpen, guideOpen, spacesOpen, spaceContext, quickOpen, paragraphEdit, doc, state?.hasKey, state?.prefs, ui])
+  }, [pop, noteEditor, lightbox, speech.playing, hasZh, stopSpeech, settingsOpen, pairingOpen, guideOpen, spacesOpen, spaceContext, quickOpen, paragraphEdit, doc, state?.hasKey, state?.prefs, ui, drawerTab, sidebarVisible, compactWindow])
 
   useEffect(() => {
     const task = codex.snapshot?.task
@@ -575,7 +574,7 @@ export function App() {
     reviewedTask.current = `${task.id}:${task.updatedAt}`
     const note = doc.notes.find(item => task.noteIds!.includes(item.id))
     if (note) { setCodexOpen(false); setNotesOpen(true); setWordsOpen(false); jumpToNote(note) }
-    setReviewRequest(`${task.id}:${task.updatedAt}`)
+    setReviewRequest({sourcePath:doc.sourcePath,token:`${task.id}:${task.updatedAt}`})
   }, [codex.snapshot?.task?.phase, codex.snapshot?.task?.updatedAt, doc?.sourcePath, doc?.notes])
 
   useEffect(() => {
@@ -622,6 +621,38 @@ export function App() {
   }).sort((a, b) => Number(b.isCurrent) - Number(a.isCurrent)), [draftEntries,doc?.sourcePath,doc?.source,doc?.zh,notes,state?.library,ui])
   const editorComment = noteEditor ? drafts[noteEditor.draftKey]?.comment ?? noteEditor.originalComment : ''
 
+  const documentChanges = state?.library.find(entry => entry.path === doc?.sourcePath)?.changes
+  const hasCurrentDrafts = panelDrafts.some(draft => draft.isCurrent) || !!paragraphEdit && paragraphEdit.path === doc?.sourcePath
+  const documentStatus = useMemo(() => <>{doc && !doc.missing && <ChangeReview key={doc.documentId ?? doc.sourcePath}
+          sourcePath={doc.sourcePath} documentId={doc.documentId} sourceText={doc.sourceText} zhText={doc.zhText}
+          version={doc.assetVersion} summary={documentChanges} ui={ui}
+          autoShowRevision={reviewRequest?.sourcePath === doc.sourcePath ? reviewRequest.token : undefined} onInlineChanges={setInlineChanges} hasDrafts={hasCurrentDrafts} onLocate={locateChange} onClose={() => setChangeFocus(null)} onReload={() => void openDoc(doc.sourcePath, true)} />}{doc && !doc.missing && (
+            <TranslationNotice
+              key={doc.sourcePath}
+              sourcePath={doc.sourcePath}
+              documentId={doc.documentId}
+              documentVersion={doc.assetVersion}
+              hasTranslation={hasZh}
+              hasKey={state?.hasKey ?? false}
+              requested={translationRequested === doc.sourcePath}
+              ui={ui}
+              onSettings={() => setSettingsOpen(true)}
+              onSync={() => { if (canPreviewTranslation()) setTranslationUpdate({path:doc.sourcePath,documentId:doc.documentId,input:{mode:'incremental'}}) }}
+              onReady={() => {
+                const path = doc.sourcePath
+                void openDoc(path).then((opened) => {
+                  if (opened && activeContextRef.current.sourcePath === path) {
+                    void savePrefs({ mode: 'bilingual' })
+                    setTranslationRequested(null)
+                  }
+                })
+              }}
+              onDismiss={() => {
+                setTranslationRequested(null)
+              }}
+            />
+          )}</>, [doc, documentChanges, hasCurrentDrafts, state?.hasKey, ui, mode, reviewRequest, translationRequested, openDoc])
+
 
   if (!state) {
     const zh = /^zh\b/i.test(navigator.language)
@@ -653,7 +684,7 @@ export function App() {
     onContext={space => setSpaceContext({ space, path: space.id === state.activeSpaceId && !doc?.missing ? doc?.sourcePath : undefined })}
     onClose={() => setSpacesOpen(false)} />
   const spaceContextDialog = spaceContext && <SpaceContext ui={ui} space={spaceContext.space} path={spaceContext.path} onClose={() => setSpaceContext(null)} />
-  const codexPanel = activeSpace && <CodexTaskPanel open={codexOpen} ui={ui} space={activeSpace} noteRequest={noteRequest} engine={codex.engine} onEngine={codex.setEngine} onSettings={() => setSettingsOpen(true)}
+  const codexPanel = activeSpace && <CodexTaskPanel embedded open={codexOpen} ui={ui} space={activeSpace} noteRequest={noteRequest} engine={codex.engine} onEngine={codex.setEngine} onSettings={() => setSettingsOpen(true)}
     relativePath={doc && pathInSpace(doc.sourcePath, activeSpace.root) ? doc.sourcePath.replaceAll('\\', '/').slice(activeSpace.root.replaceAll('\\', '/').replace(/\/$/, '').length + 1) : undefined}
     snapshot={codex.snapshot} loading={codex.loading || codex.checking} busy={codex.busy} controlBusy={codex.controlBusy} replyBusy={codex.replyBusy} error={codex.error}
     onClose={() => { captureAnchor(); setCodexOpen(false); document.querySelector<HTMLButtonElement>('.space-ai-entry')?.focus() }}
@@ -666,6 +697,42 @@ export function App() {
       if (/\.(md|markdown)$/i.test(absolute)) void openDoc(absolute, true)
       else void window.api.reveal(absolute).catch(() => flashToast(ui === 'zh' ? '暂时无法定位这个文件。' : 'This file could not be located.'))
     }} onContext={() => setSpaceContext({ space: activeSpace, path: doc && !doc.missing ? doc.sourcePath : undefined })} />
+
+  const wordsPanel = doc ? (
+        <WordsPanel embedded
+          words={doc.words}
+          onJump={item => { const unique = (matches:Block[]) => matches.length === 1 ? matches[0] : undefined; const block = unique(doc.source.blocks.filter(block => !!item.blockId && block.id === item.blockId)) ?? unique(doc.source.blocks.filter(block => block.key === item.blockKey)) ?? unique(doc.source.blocks.filter(block => !!item.sentence && block.text.includes(item.sentence))); if (block) revealBlock(doc.sourcePath,block.key,'source'); else flashToast(t(ui,'noteLocateFailed')) }}
+          onListen={(item) => {
+            const list = item ? [item] : doc.words
+            const script = list.map((entry) => `${entry.word}. ${entry.sentence}`).join(' ')
+            if (script.trim()) {
+              speakText('words', script)
+            }
+          }}
+          onDelete={(id) => void window.api.deleteWord(doc.sourcePath, id, doc.documentId).then((words) => setWords(words, doc.sourcePath)).catch(reportReviewError)}
+          onClose={() => setWordsOpen(false)}
+        />
+      ) : <p className="work-drawer-empty">{ui === 'zh' ? '打开一篇文章，查看收集的单词。' : 'Open an article to view its vocabulary.'}</p>
+
+  const notesPanel = (doc || panelDrafts.length > 0) ? (
+        <NotesPanel embedded
+          notes={notes}
+          activeId={activeNote}
+          onJump={jumpToNote}
+          onEdit={editNote}
+          drafts={panelDrafts}
+          onResumeDraft={(key) => void resumeDraft(key)}
+          onGiveToAI={list => {
+            if (!doc || !state.activeSpaceId || !state.root) return
+            setNoteRequest({id:crypto.randomUUID(),spaceId:state.activeSpaceId,relativePath:relativeInRoot(state.root,doc.sourcePath),prompt:noteTaskPrompt(relativeInRoot(state.root,doc.sourcePath),list,ui),noteIds:list.map(note => note.id)})
+            setNotesOpen(false); setWordsOpen(false); setCodexOpen(true); void codex.check().catch(() => {})
+          }}
+          onCopy={(list) => void copyTasks(list)}
+          onStatus={(id, s) => { if (doc) void window.api.setNoteStatus(doc.sourcePath, id, s, doc.documentId).then((result) => setNotes(result, doc.sourcePath)).catch(reportReviewError) }}
+          onDelete={(id) => { if (doc) void window.api.deleteNote(doc.sourcePath, id, doc.documentId).then((result) => setNotes(result, doc.sourcePath)).catch(reportReviewError) }}
+          onClose={() => setNotesOpen(false)}
+        />
+      ) : <p className="work-drawer-empty">{ui === 'zh' ? '打开一篇文章，查看和整理批注。' : 'Open an article to review its notes.'}</p>
 
   if (!state.root && listNoteDrafts(drafts).length === 0) {
     return (
@@ -689,8 +756,9 @@ export function App() {
     <ReadingLanguages.Provider value={readingLanguages}>
     <AssetScope.Provider value={doc?.assetScope}>
     <div
-      className={`app${reviewing ? ' reviewing' : ''}${codexOpen && activeSpace ? ' codex-open' : ''}${spaceTransition?.phase === 'ready' ? ' space-enter' : ''}`}
-      style={{ ['--fs' as string]: `${state.prefs.fontSize}px` }}
+      className={`app workbench${drawerTab ? ' drawer-open' : ''}${spaceTransition?.phase === 'ready' ? ' space-enter' : ''}`}
+      data-theme={appearance.theme} data-font={appearance.fontFamily} data-width={appearance.readingWidth}
+      style={{ ['--fs' as string]: `${appearance.fontSize}px`, ['--reading-line-height' as string]: appearance.lineHeight }}
       onClickCapture={event => {
         if (spaceTransition?.phase === 'opening' && !(event.target as HTMLElement).closest('.space-switcher')) { event.preventDefault(); event.stopPropagation() }
       }}
@@ -726,6 +794,8 @@ export function App() {
         onLibraryChange={(change) => libraryChangeRef.current(change)}
         onError={flashToast}
         onGuide={() => setGuideOpen(true)}
+        pendingSpaceId={spaceTransition?.phase === 'opening' ? spaceTransition.id : undefined}
+        onSwitchSpace={id => switchToSpace(id, false)} onAddSpace={addSpace}
       />
 
       <div className="main">
@@ -733,14 +803,7 @@ export function App() {
           doc={doc}
           prefs={{ ...prefs!, mode }}
           sidebarVisible={sidebarVisible}
-          onToggleSidebar={() => {
-            if (codexOpen && compactWindow) { captureAnchor(); setCodexOpen(false); if (!prefs!.sidebar) void savePrefs({ sidebar: true }); return }
-            if (!sidebarVisible && reviewing && compactWindow) {
-              setNotesOpen(false)
-              setWordsOpen(false)
-              if (!prefs!.sidebar) void savePrefs({ sidebar: true })
-            } else void savePrefs({ sidebar: !sidebarVisible })
-          }}
+          onToggleSidebar={toggleSidebar}
           onSettings={() => setSettingsOpen(true)}
           space={activeSpace}
           spaces={state.spaces ?? []}
@@ -752,7 +815,6 @@ export function App() {
           codexOpen={codexOpen}
           onCodex={() => { captureAnchor(); setCodexOpen(value => !value); if (!codexOpen) { setNotesOpen(false); setWordsOpen(false); void codex.check().catch(() => {}) } }}
           onCodexStop={() => void codex.stop().catch(reason => flashToast(codexErrorCopy(String(reason), ui)))}
-          onCodexTakeover={() => void codex.takeover().catch(reason => flashToast(codexErrorCopy(String(reason), ui)))}
           onSpaces={() => void showSpaces()}
           openCount={openNotes.length}
           notesOpen={notesOpen}
@@ -762,13 +824,15 @@ export function App() {
           speechNote={speechNote}
           onPrefs={savePrefs}
           onToggleNotes={() => {
-            if (codexOpen) { captureAnchor(); setCodexOpen(false) }
+            captureAnchor()
+            if (codexOpen) setCodexOpen(false)
             setNotesOpen((v) => !v)
             setWordsOpen(false)
           }}
           onReadMode={requestReadMode}
           onToggleWords={() => {
-            if (codexOpen) { captureAnchor(); setCodexOpen(false) }
+            captureAnchor()
+            if (codexOpen) setCodexOpen(false)
             setWordsOpen((v) => !v)
             setNotesOpen(false)
           }}
@@ -778,42 +842,14 @@ export function App() {
           <div className="space-opening-label"><SpaceCover space={state.spaces?.find(space => space.id === spaceTransition.id)} /><span>{spaceTransition.phase === 'opening' ? <Loader2 className="spin" size={14} /> : <Check size={14} />}{spaceTransition.phase === 'opening' ? (ui === 'zh' ? `正在打开 ${spaceTransition.name}…` : `Opening ${spaceTransition.name}…`) : spaceTransition.name}</span></div>
         </div>}
 
-        {doc && !doc.missing && <ChangeReview key={doc.documentId ?? doc.sourcePath}
-          sourcePath={doc.sourcePath} documentId={doc.documentId} sourceText={doc.sourceText} zhText={doc.zhText}
-          version={doc.assetVersion} summary={state.library.find(entry => entry.path === doc.sourcePath)?.changes} ui={ui}
-          autoShowRevision={reviewRequest} onInlineChanges={setInlineChanges} hasDrafts={panelDrafts.some(draft => draft.isCurrent)} onLocate={locateChange} onClose={() => setChangeFocus(null)} onReload={() => void openDoc(doc.sourcePath, true)} />}
+
 
         {findOpen && doc && <DocumentFind root={scrollRef} version={`${doc.sourcePath}:${doc.assetVersion}:${mode}:${prefs?.bilingualLayout}:${paragraphEdit?.blockKey ?? ''}:${inlineChanges?.length ?? 'off'}`} ui={ui} onClose={() => setFindOpen(false)} />}
         <div className="scroll" ref={scrollRef} onScrollCapture={onScroll}>
-          {doc && !doc.missing && (!dismissedTranslations.has(doc.sourcePath) || translationRequested === doc.sourcePath) && (
-            <TranslationNotice
-              key={doc.sourcePath}
-              sourcePath={doc.sourcePath}
-              documentId={doc.documentId}
-              documentVersion={doc.assetVersion}
-              hasTranslation={hasZh}
-              hasKey={state.hasKey}
-              requested={translationRequested === doc.sourcePath}
-              ui={ui}
-              onSettings={() => setSettingsOpen(true)}
-              onSync={() => setTranslationUpdate({path:doc.sourcePath,documentId:doc.documentId,input:{mode:'incremental'}})}
-              onReady={() => {
-                const path = doc.sourcePath
-                void openDoc(path).then((opened) => {
-                  if (opened && activeContextRef.current.sourcePath === path) {
-                    void savePrefs({ mode: 'bilingual' })
-                    setTranslationRequested(null)
-                  }
-                })
-              }}
-              onDismiss={() => {
-                setDismissedTranslations((current) => new Set(current).add(doc.sourcePath))
-                setTranslationRequested(null)
-              }}
-            />
-          )}
+
           {doc ? (
             <Reader
+              status={documentStatus}
               doc={doc}
               mode={mode}
               layout={prefs?.bilingualLayout ?? 'parallel'}
@@ -848,6 +884,7 @@ export function App() {
               onAnnotate={(block, lang) => openPopover(block, block.text.trim(), lang, 'note')}
               onTranslate={(block, lang) => translateBlock(block, lang)}
               onUpdateTranslation={(block, mode) => {
+                if (!canPreviewTranslation()) return
                 const row = aligned?.rows.find(row => row.zh?.key === block.key)
                 setTranslationUpdate({path:doc.sourcePath,documentId:doc.documentId,input:{mode,targetKey:block.key,sourceKey:row?.source?.key}})
               }}
@@ -887,49 +924,18 @@ export function App() {
         )}
       </div>
 
-      {wordsOpen && doc && (
-        <WordsPanel
-          words={doc.words}
-          onJump={item => { const unique = (matches:Block[]) => matches.length === 1 ? matches[0] : undefined; const block = unique(doc.source.blocks.filter(block => !!item.blockId && block.id === item.blockId)) ?? unique(doc.source.blocks.filter(block => block.key === item.blockKey)) ?? unique(doc.source.blocks.filter(block => !!item.sentence && block.text.includes(item.sentence))); if (block) revealBlock(doc.sourcePath,block.key,'source'); else flashToast(t(ui,'noteLocateFailed')) }}
-          onListen={(item) => {
-            const list = item ? [item] : doc.words
-            const script = list.map((entry) => `${entry.word}. ${entry.sentence}`).join(' ')
-            if (script.trim()) {
-              speakText('words', script)
-            }
-          }}
-          onDelete={(id) => void window.api.deleteWord(doc.sourcePath, id, doc.documentId).then((words) => setWords(words, doc.sourcePath)).catch(reportReviewError)}
-          onClose={() => setWordsOpen(false)}
-        />
-      )}
-
-      {notesOpen && (doc || panelDrafts.length > 0) && (
-        <NotesPanel
-          notes={notes}
-          activeId={activeNote}
-          onJump={jumpToNote}
-          onEdit={editNote}
-          drafts={panelDrafts}
-          onResumeDraft={(key) => void resumeDraft(key)}
-          onGiveToAI={list => {
-            if (!doc || !state.activeSpaceId || !state.root) return
-            setNoteRequest({id:crypto.randomUUID(),spaceId:state.activeSpaceId,relativePath:relativeInRoot(state.root,doc.sourcePath),prompt:noteTaskPrompt(relativeInRoot(state.root,doc.sourcePath),list,ui),noteIds:list.map(note => note.id)})
-            setNotesOpen(false); setWordsOpen(false); setCodexOpen(true); void codex.check().catch(() => {})
-          }}
-          onCopy={(list) => void copyTasks(list)}
-          onStatus={(id, s) => { if (doc) void window.api.setNoteStatus(doc.sourcePath, id, s, doc.documentId).then((result) => setNotes(result, doc.sourcePath)).catch(reportReviewError) }}
-          onDelete={(id) => { if (doc) void window.api.deleteNote(doc.sourcePath, id, doc.documentId).then((result) => setNotes(result, doc.sourcePath)).catch(reportReviewError) }}
-          onClose={() => setNotesOpen(false)}
-        />
-      )}
+      <WorkDrawer active={drawerTab} ui={ui} notes={notesPanel} words={wordsPanel} ai={codexPanel}
+        noteCount={openNotes.length} wordCount={doc?.words.length ?? 0} available={{notes:true,words:true,ai:!!activeSpace}}
+        onTab={tab => { captureAnchor(); setNotesOpen(tab === 'notes'); setWordsOpen(tab === 'words'); setCodexOpen(tab === 'ai'); if (tab === 'ai') void codex.check().catch(() => {}) }}
+        onClose={() => { captureAnchor(); setNotesOpen(false); setWordsOpen(false); setCodexOpen(false); document.querySelector<HTMLButtonElement>(drawerTab === 'ai' ? '.space-ai-entry' : drawerTab === 'words' ? '.words-toggle' : '.panel-toggle')?.focus() }}
+        onBeforeResize={captureAnchor} onAfterResize={restoreAnchor} />
 
       {quickDialog}
       {translationUpdate && doc?.sourcePath === translationUpdate.path && <TranslationUpdate sourcePath={translationUpdate.path} documentId={translationUpdate.documentId} input={translationUpdate.input} ui={ui} onClose={() => setTranslationUpdate(null)} onApplied={() => void openDoc(translationUpdate.path, true)} />}
       {guideDialog}
-      {codexPanel}
       {pairingOpen && pairingDetails && doc && (
         <PairingCheckDialog
-          report={pairingDetails} ui={ui} sourcePath={doc.sourcePath} zhPath={doc.zhPath} documentId={doc.documentId} hasDrafts={panelDrafts.some(draft => draft.isCurrent)} onLocked={() => { const path = doc.sourcePath; void window.api.getState().then(next => { if (activeContextRef.current.sourcePath !== path) return; latestStateRef.current = next; setState(next); void openDoc(path, true) }) }}
+          report={pairingDetails} ui={ui} sourcePath={doc.sourcePath} zhPath={doc.zhPath} documentId={doc.documentId} hasDrafts={hasCurrentDrafts} onLocked={() => { const path = doc.sourcePath; void window.api.getState().then(next => { if (activeContextRef.current.sourcePath !== path) return; latestStateRef.current = next; setState(next); void openDoc(path, true) }) }}
           onClose={() => setPairingOpen(false)}
           onLocate={(location) => {
             setPairingOpen(false)
@@ -1058,15 +1064,40 @@ export function App() {
     return { ...opened, words: opened.words ?? [], source, zh, notes }
   }
 
+  function canPreviewTranslation() {
+    if (!paragraphEditingRef.current) return true
+    flashToast(ui === 'zh' ? '先保存或结束当前段落微调，再预览译文修改。' : 'Save or finish the paragraph edit before previewing translation changes.')
+    return false
+  }
+
+  function toggleSidebar() {
+    captureAnchor()
+    if (!sidebarVisible && drawerTab && compactWindow) {
+      setNotesOpen(false); setWordsOpen(false); setCodexOpen(false)
+      if (!prefs?.sidebar) void savePrefs({ sidebar: true })
+    } else void savePrefs({ sidebar: !sidebarVisible })
+  }
+
   function captureAnchor() {
-    const root = scrollRef.current?.querySelector<HTMLElement>('[data-reading-column="source"]') ?? scrollRef.current
-    if (!root) return
-    const top = root.getBoundingClientRect().top
-    for (const el of root.querySelectorAll<HTMLElement>('[data-key]')) {
-      if (el.getBoundingClientRect().bottom > top + 4) {
-        restoreRef.current = { key: el.dataset.key ?? '', top: el.getBoundingClientRect().top - top }
-        return
-      }
+    const scroll = scrollRef.current
+    if (!scroll) return
+    const columns = [...scroll.querySelectorAll<HTMLElement>('[data-reading-column]')]
+    restoreRef.current = (columns.length ? columns : [scroll]).flatMap(root => {
+      const top = root.getBoundingClientRect().top
+      const el = [...root.querySelectorAll<HTMLElement>('[data-key]')].find(el => el.getBoundingClientRect().bottom > top + 4)
+      return el ? [{ key: el.dataset.key ?? '', lang: el.dataset.lang, top: el.getBoundingClientRect().top - top }] : []
+    })
+  }
+
+  function restoreAnchor() {
+    const saved = restoreRef.current, root = scrollRef.current
+    restoreRef.current = null
+    if (!saved || !root) return
+    for (const item of saved) {
+      const el = root.querySelector<HTMLElement>(`[data-key="${cssEscape(item.key)}"]${item.lang ? `[data-lang="${cssEscape(item.lang)}"]` : ''}`)
+      if (!el) continue
+      const container = el.closest<HTMLElement>('[data-reading-column]') ?? root
+      container.scrollTop += el.getBoundingClientRect().top - container.getBoundingClientRect().top - item.top
     }
   }
 
@@ -1173,20 +1204,20 @@ export function App() {
   }
 
   async function savePrefs(patch: Partial<Preferences>) {
-    const target = latestStateRef.current?.activeSpaceId
+    const target = latestStateRef.current
     const next = await window.api.setPrefs(patch)
-    setState((s) => (s && s.activeSpaceId === target ? { ...s, prefs: next } : s))
+    const current = latestStateRef.current
+    if (!current || current.activeSpaceId !== target?.activeSpaceId || current.root !== target?.root) return
+    // Global preferences already arrived through applyState. Local changes reach us here.
+    if (readingGeometryChanged(current.prefs, next)) captureAnchor()
+    latestStateRef.current = { ...current, prefs: next }
+    setState(value => value && value.activeSpaceId === target?.activeSpaceId && value.root === target?.root ? { ...value, prefs: next } : value)
   }
 
   function requestReadMode(next: ReadMode) {
     if (next !== 'source' && !hasZh) {
       if (doc) {
         setTranslationRequested(doc.sourcePath)
-        setDismissedTranslations((current) => {
-          const result = new Set(current)
-          result.delete(doc.sourcePath)
-          return result
-        })
         scrollRef.current?.scrollTo({ top: 0, behavior: 'smooth' })
       }
       return

@@ -127,11 +127,23 @@ describe('pairing check presentation', () => {
 
   it('keeps the in-reader status compact and makes the full check an explicit action', () => {
     const html = renderToStaticMarkup(createElement(PairingStatus, { report: complete, ui: 'zh', onCheck: () => undefined }))
-    expect(html).toContain('role="status"')
+    expect(html).toContain('aria-haspopup="dialog"')
     expect(html).toContain('结构对应：原文 3/3 · 中文 3/3')
     expect(html).toContain('按既有标记对照')
-    expect(html).toContain('>检查整篇</button>')
+    expect(html).toContain('>已锁定对齐</span>')
+    expect(html).toContain('检查整篇')
+    expect(html).not.toContain('class="pairing-status"')
     expect(html).not.toContain('整篇结构检查未发现问题')
+  })
+
+  it('does not label incomplete or inferred correspondence as completely locked', () => {
+    const render = (report: PairingReport) => renderToStaticMarkup(createElement(PairingStatus, { report, ui: 'zh', onCheck() {} }))
+    expect(render({ ...complete, pairedSource: 2 })).toContain('>部分对齐</span>')
+    expect(render({ ...complete, method: 'structural', structuralPairs: 3 })).toContain('>智能对齐</span>')
+    expect(render({ ...complete, independent: true, pairedSource: 0, pairedZh: 0 })).toContain('>独立双栏</span>')
+    expect(render({ ...complete, status: 'missing-companion', independent: true, totalZh: 0, pairedZh: 0 })).toContain('>译文不可用</span>')
+    expect(render({ ...complete, pairedSource: 0, pairedZh: 0, lockedPairs: 0 })).toContain('>待确认对齐</span>')
+    expect(render({ ...complete, method: 'none', totalSource: 0, totalZh: 0, pairedSource: 0, pairedZh: 0 })).toContain('>待确认对齐</span>')
   })
 })
 

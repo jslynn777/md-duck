@@ -1,0 +1,12 @@
+.code-block { min-width: 0; overflow: hidden; border: 1px solid var(--line); border-radius: var(--radius-md, 8px); background: var(--paper-raised); }
+.code-heading { display: flex; justify-content: space-between; align-items: center; gap: 12px; min-height: 38px; padding: 4px 12px; border-bottom: 1px solid var(--line); font: 12px/1.4 var(--sans); color: var(--ink-soft); user-select: none; }
+.code-language { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.code-heading .btn { flex-shrink: 0; }
+.blk .code-block pre { margin: 0; padding: 18px; border: 0; border-radius: 0; background: transparent; overflow: auto; font-size: max(13px, .82em); line-height: 1.65; tab-size: 2; }
+.blk .code-block code { padding: 0; border: 0; background: transparent; color: inherit; font-size: inherit; }
+.syntax-keyword { color: var(--code-keyword, var(--accent)); }
+.syntax-string { color: var(--code-string, #50714b); }
+.syntax-number { color: var(--code-number, #906221); }
+.syntax-comment { color: var(--code-comment, var(--ink-soft)); }
+.syntax-property { color: var(--code-property, #3c6985); }
+.syntax-tag { color: var(--code-tag, var(--accent)); }

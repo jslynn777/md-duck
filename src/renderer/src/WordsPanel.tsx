@@ -40,7 +40,8 @@ function SavedWord({ item, onListen, onDelete, onJump }: {
   </article>
 }
 
-function WordsPanelView({ words, onListen, onDelete, onClose, onJump }: {
+function WordsPanelView({ words, onListen, onDelete, onClose, onJump, embedded = false }: {
+  embedded?: boolean
   words: LearnedWord[]
   onListen: (item?: LearnedWord) => void
   onDelete: (id: string) => void
@@ -48,11 +49,11 @@ function WordsPanelView({ words, onListen, onDelete, onClose, onJump }: {
   onJump?: (item: LearnedWord) => void
 }) {
   const tr = useT(), ui = useUi()
-  return <aside className="notes" aria-label={tr('words')}>
+  return <aside className={`notes${embedded ? ' panel-embedded' : ''}`} aria-label={tr('words')}>
     <div className="notes-head">
-      {tr('words')}<div style={{ flex: 1 }} />
+      {!embedded && tr('words')}<div style={{ flex: 1 }} />
       <button className="btn small ghost" disabled={words.length === 0} onClick={() => onListen()}><Volume2 size={14} /> {tr('listenWords')}</button>
-      <button className="btn icon ghost" onClick={onClose} aria-label={ui === 'zh' ? '关闭生词' : 'Close vocabulary'}><X size={16} /></button>
+      {!embedded && <button className="btn icon ghost" onClick={onClose} aria-label={ui === 'zh' ? '关闭生词' : 'Close vocabulary'}><X size={16} /></button>}
     </div>
     <div className="notes-scroll">
       {words.length === 0 && <p className="empty-notes">{tr('wordsEmpty')}</p>}

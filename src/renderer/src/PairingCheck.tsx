@@ -1,6 +1,7 @@
 import { useEffect, useId, useRef, useState } from 'react'
 import type { AlignmentLockPreview } from '../../shared/alignment-lock'
 import { translationError } from './ai-ui-errors'
+import { ArticleStatusChip } from './ArticleStatus'
 import type { PairingIssue, PairingLocation, PairingReport } from '../../shared/pairing-diagnostics'
 import type { UiLang } from '../../shared/types'
 import { pairingCoverage, pairingEmptyCopy, pairingFileName, pairingIssueCopy, pairingLocationLabel, pairingStatusCopy } from './pairing-copy'
@@ -11,13 +12,15 @@ export function PairingStatus({ report, ui, onCheck }: {
   onCheck: () => void
 }) {
   const copy = pairingStatusCopy(report, ui)
-  return <div className="pairing-status">
-    <div className="pairing-status-copy" role="status">
-      <span>{copy.summary}</span>
-      <span className="pairing-status-detail">{copy.detail}</span>
-    </div>
-    <button type="button" className="pairing-check-link" onClick={onCheck}>{ui === 'zh' ? '检查整篇' : 'Check whole document'}</button>
-  </div>
+  const inferred = (report.structuralPairs ?? 0) > 0 || report.method === 'structural'
+  const incomplete = report.pairedSource < report.totalSource || report.pairedZh < report.totalZh
+  const hasLockedPairs = report.lockedPairs !== undefined ? report.lockedPairs > 0 : ['markers', 'translation-sidecar'].includes(report.method) && report.pairedSource > 0 && report.pairedZh > 0
+  const label = report.status === 'missing-companion' ? (ui === 'zh' ? '译文不可用' : 'Translation unavailable')
+    : report.independent ? (ui === 'zh' ? '独立双栏' : 'Independent columns') : inferred ? (ui === 'zh' ? '智能对齐' : 'Inferred alignment')
+    : !hasLockedPairs ? (ui === 'zh' ? '待确认对齐' : 'Unconfirmed alignment')
+    : incomplete ? (ui === 'zh' ? '部分对齐' : 'Partially aligned') : (ui === 'zh' ? '已锁定对齐' : 'Locked alignment')
+  const needsAttention = report.status === 'missing-companion' || incomplete && !report.independent || report.issues.some(issue => issue.severity === 'warning')
+  return <ArticleStatusChip label={label} tone={needsAttention ? 'attention' : 'quiet'} detail={`${copy.summary} · ${copy.detail} · ${ui === 'zh' ? '检查整篇' : 'Check whole document'}`} onClick={onCheck} />
 }
 
 export function PairingCheckDialog({ report, ui, sourcePath, zhPath, documentId, hasDrafts = false, onLocked, onClose, onLocate }: {
@@ -90,7 +93,7 @@ export function PairingCheckDialog({ report, ui, sourcePath, zhPath, documentId,
       {zhPath && <section className="alignment-confirm">
         <p>{zh ? '确认当前对应关系后，可以将相同段落 ID 写入两份 Markdown。已锁定的标记保留；未对应的段落不会强行配对。' : 'After checking the correspondence, write matching paragraph IDs to both Markdown files. Existing IDs are preserved; unmatched blocks are left alone.'}</p>
         {lock && <><p>{zh ? `将锁定 ${lock.pairsToLock} 对 · 已锁定 ${lock.alreadyLocked} 对 · 未对应 ${lock.unpaired} · 冲突 ${lock.conflicts}` : `${lock.pairsToLock} pairs to lock · ${lock.alreadyLocked} already locked · ${lock.unpaired} unmatched · ${lock.conflicts} conflicts`}</p><details><summary>{zh ? '查看文件修改' : 'View file changes'}</summary>{lock.files.map(file => <pre key={file.path}>{file.path}{'\n'}{file.diff}</pre>)}</details></>}
-        {hasDrafts && <p>{zh ? '先保存这篇文章的批注草稿，再锁定段落对应。' : 'Save this article’s note drafts before locking paragraph IDs.'}</p>}
+        {hasDrafts && <p>{zh ? '先保存批注草稿或结束段落微调，再锁定段落对应。' : 'Save note drafts or finish paragraph editing before locking paragraph IDs.'}</p>}
         {lockError && <p role="alert">{lockError}</p>}
         <button className="btn small ghost" disabled={hasDrafts || lockBusy || !!lock && !lock.pairsToLock} onClick={() => void lockPairs()}>{lockBusy ? (zh ? '正在处理…' : 'Working…') : lock ? (zh ? '确认并锁定配对' : 'Confirm and lock pairs') : (zh ? '预览锁定配对' : 'Preview pairing lock')}</button>
       </section>}

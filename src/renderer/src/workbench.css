@@ -1,0 +1,83 @@
+/* The shell alone owns pane geometry. Tools share one dock and never overlap reading. */
+.app.workbench { --workbench-topbar-height: 52px; grid-template-columns: auto minmax(0, 1fr) auto; }
+.workbench .sidebar { width: 244px; }
+.workbench .sidebar-space-heading { display: flex; align-items: center; height: var(--workbench-topbar-height); flex: none; padding: 0 12px; border-bottom: 1px solid var(--line); -webkit-app-region: drag; }
+.workbench .sidebar-space-heading .sidebar-drag { display: none; }
+.workbench .sidebar-space-heading .space-switcher { flex: 1; min-width: 0; -webkit-app-region: no-drag; }
+.workbench .sidebar-space-heading .space-switch-trigger { width: 100%; height: 36px; gap: 7px; padding-inline: 4px; }
+.workbench .sidebar-space-heading .space-switch-name { flex: 1; text-align: left; font-size: 13px; }
+.workbench .sidebar-space-heading .space-cover { width: 26px; height: 28px; }
+html[data-platform="darwin"] .workbench .sidebar-space-heading { padding-left: 78px; padding-right: 8px; }
+html[data-platform="darwin"] .workbench .sidebar-space-heading .space-cover { display: none; }
+.workbench .sidebar-tabs { min-height: 38px; padding-top: 0; }
+
+.workbench .topbar { height: var(--workbench-topbar-height); min-height: var(--workbench-topbar-height); flex-direction: row; align-items: center; padding: 0 10px; gap: 8px; -webkit-app-region: drag; }
+.workbench .topbar-actions { flex: 1 1 0; min-width: 0; height: 100%; padding: 0; gap: 7px; }
+.workbench .topbar-actions > * { flex-shrink: 0; }
+.workbench .topbar-actions > .title { flex: 1 1 200px; min-width: 40px; font-size: 13px; font-weight: 400; color: var(--ink-soft); padding-inline: 4px 8px; }
+.workbench .topbar .btn { min-height: 32px; }
+.workbench .topbar .btn.icon { width: 32px; height: 32px; }
+.workbench .topbar .read-modes { flex: none; margin: 0 3px; }
+.workbench .topbar .read-modes button { min-width: 42px; height: 32px; padding-inline: 10px; font-size: 13px; }
+.workbench .topbar .mode-name { max-width: 7em; overflow: hidden; text-overflow: ellipsis; }
+.workbench .topbar .panel-toggle { padding-inline: 8px; }
+.workbench .topbar .reader-tools { gap: 3px; }
+.workbench .topbar .codex-toolbar { gap: 2px; }
+.workbench .topbar .space-ai-entry { height: 32px; padding-inline: 8px; }
+.workbench .topbar .space-ai-entry > span { max-width: 108px; }
+.workbench .topbar .status-pill { max-width: 120px; font-size: 12px; }
+.workbench .topbar-space-chip { flex: 0 1 168px; min-width: 54px; -webkit-app-region: no-drag; }
+.workbench .topbar-space-chip .space-switch-trigger { height: 34px; gap: 6px; }
+.workbench .topbar-space-chip .space-cover { width: 24px; height: 26px; }
+.workbench .topbar-space-chip .space-switch-name { font-size: 12px; max-width: 108px; }
+html[data-platform="darwin"] .workbench .topbar.sidebar-collapsed { padding-left: 78px; }
+.workbench .space-opening { top: var(--workbench-topbar-height); }
+
+.workbench .work-drawer { position: relative; grid-column: 3; grid-row: 1; display: flex; flex-direction: column; min-width: 0; min-height: 0; max-width: 100%; border-left: 1px solid var(--line); background: var(--panel); color: var(--ink); }
+.workbench .work-drawer[hidden], .workbench .work-drawer-content[hidden] { display: none; }
+.workbench .work-drawer-header { display: flex; align-items: center; flex: none; height: var(--workbench-topbar-height); min-width: 0; padding: 0 8px; gap: 4px; border-bottom: 1px solid var(--line); }
+.workbench .work-drawer-tabs { display: flex; align-items: stretch; align-self: stretch; flex: 1; min-width: 0; gap: 3px; }
+.workbench .work-drawer-tabs > button { position: relative; display: flex; align-items: center; justify-content: center; flex: 1 1 0; min-width: 0; gap: 5px; padding: 0 6px; color: var(--ink-soft); font: 13px var(--sans); white-space: nowrap; border-radius: 0; }
+.workbench .work-drawer-tabs > button:hover { color: var(--ink); }
+.workbench .work-drawer-tabs > button[aria-selected="true"] { color: var(--ink); font-weight: 600; }
+.workbench .work-drawer-tabs > button[aria-selected="true"]::after { content: ''; position: absolute; bottom: 0; left: 9px; right: 9px; height: 2px; background: var(--accent); border-radius: var(--radius-pill); }
+.workbench .work-drawer-tabs > button:disabled { opacity: .4; cursor: default; }
+.workbench .work-drawer-count { font-size: 12px; font-weight: 400; color: var(--ink-faint); max-width: 3em; overflow: hidden; text-overflow: ellipsis; }
+.workbench .work-drawer-close { flex: none; width: 28px; height: 30px; }
+.workbench .work-drawer-content { display: flex; flex: 1 1 0; min-width: 0; min-height: 0; overflow: hidden; }
+.workbench .work-drawer-content > .panel-embedded { position: static; flex: 1 1 0; width: 100%; min-width: 0; min-height: 0; border: 0; border-radius: 0; box-shadow: none; background: transparent; }
+.workbench .work-drawer .panel-embedded .notes-head { height: auto; min-height: 42px; justify-content: flex-end; padding: 6px 12px; font-weight: 400; }
+.workbench .work-drawer-empty { padding: 22px 18px; color: var(--ink-soft); font-size: 13px; line-height: 1.7; }
+.workbench .work-drawer-resize { position: absolute; left: -5px; top: 0; bottom: 0; z-index: 35; width: 9px; cursor: col-resize; touch-action: none; outline: none; }
+.workbench .work-drawer-resize::after { content: ''; position: absolute; inset: 0 3px; background: transparent; transition: background 120ms ease; }
+.workbench .work-drawer-resize:hover::after, .workbench .work-drawer-resize:focus-visible::after, .workbench .work-drawer.is-resizing .work-drawer-resize::after { background: var(--accent); }
+.workbench:has(.work-drawer.is-resizing), .workbench:has(.work-drawer.is-resizing) * { cursor: col-resize !important; user-select: none !important; }
+
+@container reading (max-width: 1000px) {
+  .workbench .topbar-actions { gap: 4px; }
+  .workbench .topbar .control-label, .workbench .topbar .control-count { display: none; }
+  .workbench .topbar .panel-toggle { width: 32px; padding: 0; gap: 0; }
+  .workbench .topbar .space-ai-entry > span { display: none; }
+  .workbench .topbar .space-ai-entry { width: 32px; padding: 0; }
+  .workbench .topbar .status-pill { position: absolute; width: 1px; height: 1px; padding: 0; overflow: hidden; clip-path: inset(50%); }
+}
+@container reading (max-width: 700px) {
+  .workbench .topbar { gap: 3px; padding-right: 6px; padding-left: 6px; }
+  .workbench .topbar-actions { gap: 2px; }
+  .workbench .topbar-actions > .title { display: none; }
+  .workbench .topbar .read-modes { flex: 1 1 0; min-width: 0; margin-inline: 0; gap: 2px; }
+  .workbench .topbar .read-modes button { flex: 1 1 0; min-width: 28px; padding-inline: 4px; font-size: 12px; }
+  .workbench .topbar .mode-name { display: block; min-width: 0; max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
+  .workbench .topbar-space-chip { flex: none; min-width: 0; }
+  .workbench .topbar-space-chip .space-switch-name { display: none; }
+  .workbench .topbar-space-chip .space-switch-trigger { width: 47px; padding-inline: 0; gap: 4px; }
+  .workbench .topbar .reader-tools { gap: 0; padding-left: 3px; }
+  .workbench .topbar .codex-toolbar .codex-stop { width: 24px; }
+}
+@container reading (max-width: 540px) {
+  /* Vocabulary stays available in the dock; keep the space, settings and stop controls reachable. */
+  .workbench .topbar .words-toggle { display: none; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .workbench .work-drawer-resize::after { transition: none; }
+}

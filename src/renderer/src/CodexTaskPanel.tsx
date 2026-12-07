@@ -60,6 +60,7 @@ export function codexActivityCopy(activity: string, ui: UiLang): string {
 
 type Props = {
   open: boolean
+  embedded?: boolean
   engine?: SpaceAgentEngine
   noteRequest?: { id: string; spaceId: string; relativePath: string; prompt: string; noteIds: string[] }
   onEngine?: (engine: SpaceAgentEngine) => void
@@ -83,7 +84,7 @@ type Props = {
   onContext: () => void
 }
 
-export function CodexTaskPanel({ open, engine = 'codex', noteRequest, onEngine, onSettings, ui, space, relativePath, snapshot, loading, busy, controlBusy = busy, replyBusy = busy, error, onClose, onRefresh, onStart, onStop, onRespond, onTakeover, onReview, onContext }: Props) {
+export function CodexTaskPanel({ open, embedded = false, engine = 'codex', noteRequest, onEngine, onSettings, ui, space, relativePath, snapshot, loading, busy, controlBusy = busy, replyBusy = busy, error, onClose, onRefresh, onStart, onStop, onRespond, onTakeover, onReview, onContext }: Props) {
   const zh = ui === 'zh'
   const engineName = SPACE_AGENT_LABELS[engine]
   const closeButton = useRef<HTMLButtonElement>(null)
@@ -97,7 +98,7 @@ export function CodexTaskPanel({ open, engine = 'codex', noteRequest, onEngine, 
   const active = codexTaskIsActive(task)
   const available = scopedSnapshot?.availability.state === 'ready'
   const activity = task ? codexActivityCopy(task.activity, ui) : ''
-  useEffect(() => { if (open) closeButton.current?.focus() }, [open])
+  useEffect(() => { if (open && !embedded) closeButton.current?.focus() }, [open, embedded])
   useEffect(() => { setActionError(''); setArticleOnly(true) }, [space.id])
   const appliedRequest = useRef('')
   useEffect(() => {
@@ -113,11 +114,11 @@ export function CodexTaskPanel({ open, engine = 'codex', noteRequest, onEngine, 
     setActionError('')
     try { await action() } catch (reason) { if (currentSpace.current === requestedSpace) setActionError(reason instanceof Error ? reason.message : String(reason)) }
   }
-  return <aside className="codex-task-panel" role="complementary" aria-label={zh ? 'AI 空间任务' : 'AI space task'} onKeyDown={event => {
+  return <aside className={`codex-task-panel${embedded ? ' panel-embedded' : ''}`} role="complementary" aria-label={zh ? 'AI 空间任务' : 'AI space task'} onKeyDown={event => {
     event.stopPropagation()
     if (event.key === 'Escape') { event.preventDefault(); onClose() }
   }}>
-    <header className="codex-panel-heading"><div><h2>{zh ? '交给 AI' : 'Give to AI'}</h2><span>{space.name}</span></div><button ref={closeButton} className="btn icon ghost" onClick={onClose} aria-label={zh ? '收起任务面板' : 'Close task panel'}><X size={17} /></button></header>
+    {!embedded && <header className="codex-panel-heading"><div><h2>{zh ? '交给 AI' : 'Give to AI'}</h2><span>{space.name}</span></div><button ref={closeButton} className="btn icon ghost" onClick={onClose} aria-label={zh ? '收起任务面板' : 'Close task panel'}><X size={17} /></button></header>}
     <div className="codex-panel-body">
       <label className="agent-engine-choice">{zh ? '任务引擎' : 'Task engine'}<select aria-label={zh ? '任务引擎' : 'Task engine'} value={engine} disabled={active || busy || loading} onChange={event => onEngine?.(event.target.value as SpaceAgentEngine)}>{SPACE_AGENT_ENGINES.map(value => <option key={value} value={value}>{value === 'api' ? (zh ? '内置 API 精准改稿' : 'Built-in API revision') : SPACE_AGENT_LABELS[value]}</option>)}</select></label>
       {engine !== 'codex' && <p className="codex-review-note">{engine === 'api' ? (zh ? '使用设置中的 AI 服务，无需安装命令行工具。' : 'Uses your configured AI service. No CLI installation needed.') : (zh ? '通过本机 CLI 生成改稿，再由你预览、批准写入当前文章。' : 'Your local CLI prepares revisions for you to preview and approve.')} {engine === 'api' && <button className="btn small ghost" onClick={onSettings}>{zh ? 'AI 服务设置' : 'AI settings'}</button>}</p>}

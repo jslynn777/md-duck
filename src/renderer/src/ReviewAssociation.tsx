@@ -1,7 +1,8 @@
 import { useEffect, useId, useRef, useState } from 'react'
 import type { NotesResult, ReviewCandidate } from '@shared/types'
-import { errorText } from '@shared/i18n'
+import { errorText } from '../../shared/i18n'
 import { useUi } from './i18n'
+import { ArticleStatusChip, ArticleStatusDialog } from './ArticleStatus'
 
 export function ReviewAssociation({ sourcePath, documentId, eligible, onAssociated }: {
   sourcePath: string
@@ -17,10 +18,11 @@ export function ReviewAssociation({ sourcePath, documentId, eligible, onAssociat
   const [selected, setSelected] = useState('')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
+  const [open, setOpen] = useState(false)
   useEffect(() => {
     let alive = true
     request.current += 1
-    setCandidates([]); setSelected(''); setError(''); setBusy(false)
+    setCandidates([]); setSelected(''); setError(''); setBusy(false); setOpen(false)
     if (eligible) void window.api.listReviewCandidates(sourcePath).then((items) => {
       if (!alive) return
       setCandidates(items)
@@ -34,11 +36,16 @@ export function ReviewAssociation({ sourcePath, documentId, eligible, onAssociat
     if (!selected || busy) return
     const token = request.current
     setBusy(true); setError('')
-    try { onAssociated(await window.api.associateReview(sourcePath, selected, documentId), sourcePath) }
+    try {
+      const result = await window.api.associateReview(sourcePath, selected, documentId)
+      if (token === request.current) { setOpen(false); onAssociated(result, sourcePath) }
+    }
     catch (cause) { if (token === request.current) setError(errorText(ui, cause instanceof Error ? cause.message : '', 'noteSaveFailed')) }
     finally { if (token === request.current) setBusy(false) }
   }
-  return <section className="review-association banner" aria-labelledby={`${id}-title`}>
+  return <><ArticleStatusChip label={zh ? '可关联审阅记录' : 'Review records available'} detail={zh ? '发现旧文章的批注或单词，点此核对并关联' : 'Inspect and link notes or words from a previous article'} tone="attention" expanded={open} controls={id} onClick={() => setOpen(true)} />
+    <ArticleStatusDialog id={id} open={open} title={zh ? '关联原来的审阅记录' : 'Link previous review records'} ui={ui} onClose={() => setOpen(false)} busy={busy}>
+    <section className="review-association" aria-labelledby={`${id}-title`}>
     <p id={`${id}-title`}>{zh ? '发现原文件已移走的批注或单词记录。若文章改过名，可手动关联。' : 'Review records remain for a missing file. If this article was renamed, you can link them here.'}</p>
     <div className="review-association-controls">
       <label htmlFor={`${id}-candidate`}>{zh ? '原来的文章' : 'Previous article'}</label>
@@ -53,5 +60,5 @@ export function ReviewAssociation({ sourcePath, documentId, eligible, onAssociat
       <span>{zh ? '保留原记录，不改动文章内容。' : 'Original records and article text are preserved.'}</span>
     </div>}
     {error && <p className="note-error" role="alert">{error}</p>}
-  </section>
+    </section></ArticleStatusDialog></>
 }

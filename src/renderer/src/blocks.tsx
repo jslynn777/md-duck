@@ -1,5 +1,6 @@
 import { inlineText, sliceProseRevision, type ProseRevision } from '../../shared/prose-revision'
 import { InlineRevisionParts } from './InlineDiff'
+import { CodeBlock } from './CodeBlock'
 import { createContext, Fragment, memo, useContext, useId } from 'react'
 import { Volume2, Pause, MessageSquarePlus, Languages, RefreshCw, Sparkles, Pencil } from 'lucide-react'
 import type { Block, Inline, Note } from '@shared/types'
@@ -202,11 +203,7 @@ function renderBody(block: Block, dir: string, version: number, onImage: (src: s
       )
     }
     case 'code':
-      return (
-        <pre className="text md-part" {...contentAttrs}>
-          <code>{block.code}</code>
-        </pre>
-      )
+      return <CodeBlock code={block.code ?? ''} language={block.lang} nested={nested} />
     case 'hr':
       return <hr className="md-part" {...contentAttrs} />
     case 'table':

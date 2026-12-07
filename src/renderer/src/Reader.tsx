@@ -4,8 +4,7 @@ import type { DocumentChange } from '../../shared/document-changes'
 import { captureArticleSelection } from './article-selection'
 import { memoWithStableCallbacks } from './hooks/memoWithStableCallbacks'
 import { useEffect, useMemo, useRef, useState, type ReactNode, type ComponentProps } from 'react'
-import { FileText, Sparkles, Undo2 } from 'lucide-react'
-import { errorText, t, warningText } from '@shared/i18n'
+import { errorText, t, warningText } from '../../shared/i18n'
 import type { alignBlocks } from '@shared/markdown'
 import type { inspectPairing } from '@shared/pairing-diagnostics'
 import type { Block, BilingualLayout, Note, NoteRangeAnchor, NotesResult, ReadMode, UiLang } from '@shared/types'
@@ -17,6 +16,7 @@ import { supportsEnglishTools, useReadingLanguage } from './reading-languages'
 import { BilingualColumns, RevealTranslation } from './BilingualColumns'
 import { ReviewAssociation } from './ReviewAssociation'
 import { PairingStatus } from './PairingCheck'
+import { ArticleStatusDetails, ArticleStatusRow } from './ArticleStatus'
 import { sentenceForRange } from './sentence-context'
 import { nodeEl } from './reader-dom'
 
@@ -51,6 +51,7 @@ function ReaderView({
   onEdit,
   editing,
   inlineChanges,
+  status,
   onSelectionError,
   onUpdateTranslation,
   knownWords,
@@ -80,6 +81,7 @@ function ReaderView({
   onEdit: (block:Block,side:'source'|'zh') => void
   editing?: {side:'source'|'zh';blockKey:string;node:ReactNode}
   inlineChanges?: DocumentChange[] | null
+  status?: ReactNode
   onSelectionError: () => void
   onWord: (block: Block, word: string, rect: DOMRect, sentence?: string, occurrence?: string) => void
   knownWords: Set<string>
@@ -117,6 +119,10 @@ function ReaderView({
     return () => document.removeEventListener('selectionchange', update)
   }, [])
   const primary = showZh && doc.zh ? doc.zh : doc.source
+  const sourceTitle = doc.source.blocks[0]?.kind === 'heading' && doc.source.blocks[0].depth === 0 ? doc.source.blocks[0] : null
+  const targetTitle = doc.zh?.blocks[0]?.kind === 'heading' && doc.zh.blocks[0].depth === 0 ? doc.zh.blocks[0] : null
+  const pairedTitle = mode === 'bilingual' && !!sourceTitle && !!targetTitle && (aligned?.independent || aligned?.rows.some(row => row.source === sourceTitle && row.zh === targetTitle))
+  const primaryTitle = mode !== 'bilingual' ? (showZh ? targetTitle : sourceTitle) : null
   const warnings = mode === 'source' ? doc.source.warnings : mode === 'zh' ? doc.zh?.warnings ?? [] : [...doc.source.warnings, ...(doc.zh?.warnings ?? [])]
 
   const onMouseUp = () => {
@@ -180,39 +186,36 @@ function ReaderView({
 
   return (
     <div ref={readerRef} onMouseUp={onMouseUp} className={`reader ${wide ? 'wide' : ''}${hasTextSelection ? ' has-text-selection' : ''}`}>
-      {doc.missing && <div className="banner source-missing-banner" role="status">
-        <FileText size={15} aria-hidden="true" />
-        <span>{ui === 'zh' ? '原文件已移走或无法读取。当前显示缓存正文。' : 'The source file is missing or unreadable. This is the last loaded text.'}</span>
-        <button className="btn small ghost" onClick={() => void window.api.pickFile()}>{ui === 'zh' ? '重新选择文件' : 'Choose a file'}</button>
-        <button className="btn small ghost" onClick={onCloseDocument}>{ui === 'zh' ? '关闭文章' : 'Close article'}</button>
-      </div>}
-      <DocHeader doc={doc} mode={mode} />
-      {mode === 'bilingual' && pairing && <PairingStatus report={pairing} ui={ui} onCheck={onCheckPairing} />}
-      <ReviewAssociation sourcePath={doc.sourcePath} documentId={doc.documentId}
-        eligible={!doc.missing && !doc.notesMissing && !doc.reviewIssue && notes.length === 0 && doc.words.length === 0}
-        onAssociated={onAssociated} />
-      {mode !== 'bilingual' && warnings.length > 0 && (
-        <div className={`banner ${wide ? 'wide' : ''}`}>
-          <Sparkles size={14} /> {warningText(ui, warnings[0])}
+      <DocHeader doc={doc} mode={mode} titles={pairedTitle
+        ? <div className={`doc-title doc-title-pair prose layout-${aligned?.independent ? 'parallel' : layout}`}>
+          {render(sourceTitle!, 'source')}{layout === 'reveal' && !aligned?.independent
+            ? <RevealTranslation revealAll={revealAll} label={ui === 'zh' ? '显示译文 · Alt+T' : 'Reveal translation · Alt+T'}>{render(targetTitle!, 'zh')}</RevealTranslation>
+            : render(targetTitle!, 'zh')}
         </div>
-      )}
-      {(doc.reviewIssue || doc.notesMissing) && (
-        <div className={`banner review-banner ${wide ? 'wide' : ''}`} role="status">
-          <Undo2 size={14} aria-hidden="true" />
-          <span>{reviewIssueMessage(doc, ui)}</span>
-          {doc.notesMissing && <button className="btn small ghost" disabled={restoring} onClick={onRestore}>{tr(restoring ? 'restoringReview' : 'restoreReview')}</button>}
-        </div>
-      )}
-      {!!doc.legacyUnassigned && (
-        <div className={`banner review-banner ${wide ? 'wide' : ''}`} role="status">
-          <span>{tr('legacyReviewNotice', { n: doc.legacyUnassigned })}</span>
-          <button className="btn small ghost" onClick={onRevealLegacy}>{tr('revealLegacyReview')}</button>
-        </div>
-      )}
+        : primaryTitle ? <div className="doc-title prose">{render(primaryTitle, showZh ? 'zh' : 'source')}</div> : null} />
+      <ArticleStatusRow ui={ui}>
+        {status}
+        {mode === 'bilingual' && pairing && <PairingStatus report={pairing} ui={ui} onCheck={onCheckPairing} />}
+        {doc.missing && <ArticleStatusDetails key={`${doc.sourcePath}:missing`} ui={ui} label={ui === 'zh' ? '原文件不可用' : 'Source unavailable'} tone="error">
+          <p>{ui === 'zh' ? '原文件已移走或无法读取。当前显示缓存正文。' : 'The source file is missing or unreadable. This is the last loaded text.'}</p>
+          <div className="status-actions"><button className="btn" onClick={() => void window.api.pickFile()}>{ui === 'zh' ? '重新选择文件' : 'Choose a file'}</button><button className="btn" onClick={onCloseDocument}>{ui === 'zh' ? '关闭文章' : 'Close article'}</button></div>
+        </ArticleStatusDetails>}
+        {mode !== 'bilingual' && warnings.length > 0 && <ArticleStatusDetails key={`${doc.sourcePath}:warnings`} ui={ui} label={ui === 'zh' ? `格式提示 ${warnings.length}` : `${warnings.length} format notices`} tone="attention">
+          <ul>{[...new Set(warnings)].map(warning => <li key={warning}>{warningText(ui, warning)}</li>)}</ul>
+        </ArticleStatusDetails>}
+        {(doc.reviewIssue || doc.notesMissing) && <ArticleStatusDetails key={`${doc.sourcePath}:review`} ui={ui} label={ui === 'zh' ? '批注需要处理' : 'Review records need attention'} tone="error" busy={restoring}>
+          <p>{reviewIssueMessage(doc, ui)}</p>{doc.notesMissing && <button className="btn" disabled={restoring} onClick={onRestore}>{tr(restoring ? 'restoringReview' : 'restoreReview')}</button>}
+        </ArticleStatusDetails>}
+        {!!doc.legacyUnassigned && <ArticleStatusDetails key={`${doc.sourcePath}:legacy`} ui={ui} label={ui === 'zh' ? `待关联记录 ${doc.legacyUnassigned}` : `${doc.legacyUnassigned} unlinked records`} tone="attention">
+          <p>{tr('legacyReviewNotice', { n: doc.legacyUnassigned })}</p><button className="btn" onClick={onRevealLegacy}>{tr('revealLegacyReview')}</button>
+        </ArticleStatusDetails>}
+        <ReviewAssociation sourcePath={doc.sourcePath} documentId={doc.documentId}
+          eligible={!doc.missing && !doc.notesMissing && !doc.reviewIssue && notes.length === 0 && doc.words.length === 0} onAssociated={onAssociated} />
+      </ArticleStatusRow>
 
       {mode === 'bilingual' && aligned && !aligned.independent ? (
         <div className={`pairs prose layout-${layout}`}>
-          {aligned.rows.map((row) => (
+          {aligned.rows.filter(row => !pairedTitle || row.source !== sourceTitle || row.zh !== targetTitle).map((row) => (
             <div className="pair" key={row.key} data-alignment={row.alignment} title={row.alignment === 'structural' ? (ui === 'zh' ? '智能结构对齐 · 尚未锁定' : 'Structurally inferred · not locked') : undefined}>
               {row.source ? render(row.source, 'source') : <div className="blk missing">{tr('missingLanguage', { language: source.label })}</div>}
               {row.zh ? layout === 'reveal' ? <RevealTranslation revealAll={revealAll} label={ui === 'zh' ? '显示译文 · Alt+T' : 'Reveal translation · Alt+T'}>{render(row.zh, 'zh')}</RevealTranslation> : render(row.zh, 'zh') : <div className="blk missing">{tr('missingLanguage', { language: translation.label })}</div>}
@@ -221,9 +224,9 @@ function ReaderView({
         </div>
       ) : mode === 'bilingual' && doc.zh ? (
         <BilingualColumns key={doc.sourcePath} ui={ui} sourceLabel={source.label} translationLabel={translation.label}
-          source={doc.source.blocks.map(block => render(block, 'source'))} translation={doc.zh.blocks.map(block => render(block, 'zh'))} />
+          source={doc.source.blocks.filter(block => !pairedTitle || block !== sourceTitle).map(block => render(block, 'source'))} translation={doc.zh.blocks.filter(block => !pairedTitle || block !== targetTitle).map(block => render(block, 'zh'))} />
       ) : (
-        <div className="prose">{primary.blocks.map((block) => render(block, showZh ? 'zh' : 'source'))}</div>
+        <div className="prose">{primary.blocks.filter(block => block !== primaryTitle).map((block) => render(block, showZh ? 'zh' : 'source'))}</div>
       )}
     </div>
   )
@@ -238,23 +241,23 @@ const ReadingBlock = memoWithStableCallbacks(function ReadingBlock({ locale, onS
     learn={knownWords ? { known: knownWords, active: activeWord, onWord } : undefined} /></div>
 })
 
-function DocHeader({ doc, mode }: { doc: Doc; mode: ReadMode }) {
+function DocHeader({ doc, mode, titles }: { doc: Doc; mode: ReadMode; titles: ReactNode }) {
   const tr = useT()
   const parsed = mode === 'zh' && doc.zh ? doc.zh : doc.source
   if (mode === 'bilingual' && doc.zh) {
     const hasMetadata = [doc.source, doc.zh].some(value => value.seo.title || value.seo.description || !value.blocks.some(block => block.kind === 'heading' && block.depth === 0))
-    if (!hasMetadata) return null
-    return <div className="doc-header bilingual-metadata">{[doc.source, doc.zh].map((value, index) => <div key={index} lang={index ? 'zh' : undefined}>
+    if (!hasMetadata) return titles ? <header className="doc-header">{titles}</header> : null
+    return <header className="doc-header">{titles}<div className="bilingual-metadata">{[doc.source, doc.zh].map((value, index) => <div key={index} lang={index ? 'zh' : undefined}>
       {!value.blocks.some(block => block.kind === 'heading' && block.depth === 0) && <h1>{value.title}</h1>}
       <div className="seo">{value.seo.title && <div className="row"><span className="k">{tr('seoTitle')}</span><span>{value.seo.title}</span></div>}
       {value.seo.description && <div className="row"><span className="k">{tr('seoDescription')}</span><span>{value.seo.description}</span></div>}</div>
-    </div>)}</div>
+    </div>)}</div></header>
   }
   const seo = parsed.seo
   const hasBodyTitle = parsed.blocks.some((block) => block.kind === 'heading' && block.depth === 0)
-  if (hasBodyTitle && !seo.title && !seo.description) return null
+  if (hasBodyTitle && !seo.title && !seo.description) return titles ? <header className="doc-header">{titles}</header> : null
   return (
-    <div className="doc-header">
+    <header className="doc-header">{titles}
       {!hasBodyTitle && <h1>{parsed.title}</h1>}
       {(seo.title || seo.description) && (
         <div className="seo">
@@ -272,7 +275,7 @@ function DocHeader({ doc, mode }: { doc: Doc; mode: ReadMode }) {
           )}
         </div>
       )}
-    </div>
+    </header>
   )
 }
 

@@ -28,8 +28,10 @@ export const NotesPanel = memoWithStableCallbacks(function NotesPanel({
   onClose,
   onEdit,
   drafts,
-  onResumeDraft
+  onResumeDraft,
+  embedded = false
 }: {
+  embedded?: boolean
   notes: Note[]
   activeId: string | null
   onJump: (note: Note) => void
@@ -51,20 +53,20 @@ export const NotesPanel = memoWithStableCallbacks(function NotesPanel({
   const open = notes.filter((note) => note.status !== 'resolved')
 
   return (
-    <aside className="notes review-notes" aria-labelledby={headingId}>
+    <aside className={`notes review-notes${embedded ? ' panel-embedded' : ''}`} aria-labelledby={embedded ? undefined : headingId} aria-label={embedded ? tr('notesTitle') : undefined}>
       <div className="notes-head">
-        <h2 className="notes-heading" id={headingId}>
+        {!embedded && <h2 className="notes-heading" id={headingId}>
           {tr('notesTitle')}
           <span className="notes-count" aria-label={tr('noteCount', { n: notes.length })}>{notes.length}</span>
-        </h2>
+        </h2>}
         <button className="btn small ghost" disabled={open.length === 0} onClick={() => onCopy(open)}>
           <Copy size={14} /> {tr('copyOpen')}
         </button>
-        <button className="btn icon ghost" onClick={onClose} title={tr('close')} aria-label={tr('close')}>
+        {!embedded && <button className="btn icon ghost" onClick={onClose} title={tr('close')} aria-label={tr('close')}>
           <X size={16} />
-        </button>
+        </button>}
       </div>
-      {onGiveToAI && <div className="notes-ai-action"><button className="btn small ghost" disabled={!open.length} onClick={() => onGiveToAI(open)}><Sparkles size={14}/>{ui === 'zh' ? `交给 AI 修改（${open.length} 条未完成）` : `Give to AI (${open.length} open notes)`}</button></div>}
+      {onGiveToAI && <div className="notes-ai-action"><button className="btn small ghost" disabled={!open.length} onClick={() => onGiveToAI(open)}><Sparkles size={14}/>{ui === 'zh' ? `交给 AI 修改（${open.length} 条未完成）` : `Give to AI (${open.length} open ${open.length === 1 ? 'note' : 'notes'})`}</button></div>}
       <div className="notes-scroll">
         {drafts.length > 0 && (
           <section className="note-drafts">
