@@ -393,9 +393,14 @@ async function main() {
     }
     assert(header.modes.right <= header.tools.x, 'Reading modes and tools must not overlap');
     const idleTask = await current.evaluate(`window.api.getCodexTask(${quoted(spaceA.id)})`);
-    assert.equal(idleTask.spaceId, spaceA.id); assert.equal(idleTask.task, null); assert.equal(idleTask.availability.state, 'unknown');
+    // The renderer can finish discovering the CLI before this IPC call,
+    // especially on a clean Windows host with no Codex installation.
+    assert.equal(idleTask.spaceId, spaceA.id);
+    assert.equal(idleTask.task, null);
+    assert.deepEqual(idleTask.approvals, []);
+    assert(['unknown', 'not-installed', 'not-logged-in', 'ready', 'unsupported'].includes(idleTask.availability.state));
     const cover = (await current.evaluate('window.api.listSpaces()')).find(item => item.id === spaceA.id).previewImages;
-    assert(cover.length > 0 && cover.every(url => new URL(url).searchParams.get('path') === imageA), 'Space previews include only allowed local images');
+    assert(cover.length > 0 && cover.every(url => path.normalize(new URL(url).searchParams.get('path')) === path.normalize(imageA)), 'Space previews include only allowed local images');
     report.header = header;
     report.checks.push('Space switcher and reader controls fit a single 52px row; scoped local covers load and reading task status never starts Codex');
 

@@ -278,9 +278,18 @@ async function main() {
     const secondDraft='Second window draft must survive stale edit conflict.';
     for (const [client,text] of [[first,firstComment],[secondWindow,secondDraft]]) {
       await client.send('Page.bringToFront');
-      await client.evaluate("const field=document.querySelector('#note-editor-comment');field.focus();field.select()");
-      await client.send('Input.insertText',{text});
-      await client.poll(`document.querySelector('#note-editor-comment')?.value===${quoted(text)}`,'native editor input reaches React');
+      // Background window activation can collapse an earlier selection. Keep
+      // focus on this test target until the native text event reaches React.
+      await client.send('Emulation.setFocusEmulationEnabled',{enabled:true});
+      try {
+        await client.poll("document.hasFocus()", 'editor window is focused');
+        await client.evaluate("const field=document.querySelector('#note-editor-comment');field.focus();field.select()");
+        await client.poll("document.activeElement?.id==='note-editor-comment' && document.activeElement.selectionStart===0 && document.activeElement.selectionEnd===document.activeElement.value.length", 'whole previous comment selected');
+        await client.send('Input.insertText',{text});
+        await client.poll(`document.querySelector('#note-editor-comment')?.value===${quoted(text)}`,'native editor input reaches React');
+      } finally {
+        await client.send('Emulation.setFocusEmulationEnabled',{enabled:false});
+      }
     }
     await first.send('Page.bringToFront');
     await first.click('.note-editor .actions .primary');
