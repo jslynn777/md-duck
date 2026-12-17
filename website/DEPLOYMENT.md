@@ -60,6 +60,14 @@ beta.10 的历史发布脚本与清单模板位于 `verification/release-beta10-
 
 发布后特别检查中英文 `#first-read`、`#save-markdown`、`#choose-ai`、`#contact` 锚点，确认入门 ZIP 打开目录为 `md-duck-starter`，进阶 workflow ZIP 才打开 `library/`。两条 `md-duck-save-review-{zh,en}.mp4`、字幕、文字稿和海报均应可访问；录屏说明须保留真实范围，不宣称拍到了编辑器保存对话框、AI 执行或 Windows 桌面。联系链接读取 `src/data/community.ts`，核实公开 Telegram 群身份和 GitHub 问题页，不公开个人手机号、登录令牌或私聊资料。本次没有加入下载统计脚本或桌面遥测。
 
+### 2026-12-17 · 0.2.0 与双语官网
+
+[v0.2.0](https://github.com/jslynn777/md-duck/releases/tag/v0.2.0) 对应桌面源码 `e009c3df26947e86c658d9a337c16609885e9121`。Apple Silicon Mac 的 DMG 安装副本和 [Windows x64 自动安装](https://github.com/jslynn777/md-duck/actions/runs/50005363745) 各通过 39 项空间、多窗口、改动与双语流程检查。Windows 实机手测、扬声器听音和付费 AI 请求未覆盖。两平台安装包、对应源码、校验清单均已从官网下载并核对 SHA-256、大小及 Range 响应，GitHub 四个附件的摘要一致。
+
+官网构建提交为 `65da94119548ddffd8cc007b3996d2c5393438a0`。上海时间 16:20 切换到 `20261217-release-020`，保留 `20261130-onboarding-community` 供回滚。切换后 187 个站点文件与清单一致，18 个下载地址、9 项路由检查通过。中英文首页、指南和下载页在 320、390、768、1440 像素宽度下均无横向溢出。EGO 复核了双向语言切换、两平台五步指南和六段视频起播。
+
+清单与验收记录在本机 `verification/release-020-20261217/`。上一版静态备份与部署回执同时保存在本机和服务器的 `/www/backup/mdduck.com/release-020-20261217/`，两端哈希一致。统计时排除 `MD-Duck-Website-QA/20261217` 探针。后续发布或回滚前重新确认服务器身份、当前目录与下载清单。
+
 ## 上线后验证
 
 2026-11-24 的官网流程与成长记录更新使用 `/www/wwwroot/mdduck.com/releases/20261124-spaces-workflow`，前一版是 `20261119-beta10`。这是静态网站更新，安装包仍为已验证的 beta.10；历史下载文件与旧 `_astro/` 资源通过硬链接保留。部署输入、前一版静态备份和回执位于 `/www/backup/mdduck.com/website-workflow-20261124/`，本地证据位于 `verification/website-workflow-20261124/`。脚本默认只预检，`--activate` 校验文件清单后原子切换，`--rollback` 恢复前一版。不修改 Nginx、DNS 或证书；每次后续维护仍应先读取 `current` 的实际目标。
