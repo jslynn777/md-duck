@@ -35,7 +35,8 @@ const other = alternatePath(path);
     <meta property="og:title" content={title} />
     <meta property="og:description" content={description} />
     <meta property="og:url" content={canonical} />
-    <meta property="og:image" content={new URL(zh ? '/images/workflow/read-before.jpg' : '/images/workflow/read-before-en.jpg', Astro.site)} />
+    <meta property="og:image" content={new URL(zh ? '/images/spaces/window-main.webp' : '/images/spaces/window-main-en.webp', Astro.site)} />
+    <meta property="og:image:alt" content={zh ? 'MD Duck 中英文对照审稿窗口' : 'Reviewing a bilingual article in MD Duck'} />
     <meta name="twitter:card" content="summary_large_image" />
     <title>{title}</title>
   </head>

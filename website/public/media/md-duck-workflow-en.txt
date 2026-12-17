@@ -1,75 +1,73 @@
-108-second captioned walkthrough, without audio. Arranged from actual Mac beta.10 captures of an isolated demo library. The Codex request was entered, not submitted; file changes were saved in the demo library. Publishing is an example handoff: no live backend was connected and no article was published. Mac and Windows use the same file workflow, with different window appearance and shortcuts.
+108-second captioned walkthrough, without audio. Arranged from actual Mac 0.2.0 captures of an isolated demo library. The Codex request was entered, not submitted; file changes were saved in the demo library. The publishing step is illustrative. No live backend was connected or article published. Mac and Windows use the same file workflow, with different window appearance and shortcuts.
 
-00:00:00  A space for each project.
-Add a local folder as a space.
+00:00:00  Review an inquiry
+Unzip the spaces sample. Add each of its three folders as a space.
 
-Keep drafts, series and bilingual reviews in separate places. Switch at the top right and resume reading.
-Spaces point to your folders. They do not duplicate your articles.
+Open Bilingual review to improve a vague product inquiry.
+Your files stay on disk. Reading needs no AI key.
 
-00:00:09  A few drafts? Start here.
-Put a few Markdown files in one folder and start reading.
+00:00:09  Return to a project
+Click the space name at the top left.
 
-Keep writing with your usual AI. With a chat-only tool, save the returned text yourself.
-Reading local files requires neither an API key nor Codex.
+Switch from Everyday drafts to Bilingual review and pick up where you left off.
+You can name each space without renaming its folder.
 
-00:00:18  Give a series an order.
-One folder per series.
-One subfolder per article.
+00:00:18  Read the draft
+Open A clearer product inquiry and choose Side by side.
 
-Use 01-, 02- name prefixes and sort by name. Keep translations and images with each article.
-The same folder structure works on Mac and Windows.
+“Tell the supplier what you need.” What should the buyer include?
+Opening a draft for the first time gives you a starting point for comparison.
 
-00:00:27  Make the request specific.
-Copy a passage or capture it.
+00:00:27  Keep a reference open
+Hold ⌘ or Ctrl and click State size and quantity in the sidebar.
 
-“Add product, size, quantity, delivery city and date. Use placeholders for unknown facts. Update both languages.”
-Mac: ⌘ C / ⇧ ⌘ 4. Windows: Ctrl C / Win ⇧ S.
+Place this new window beside your draft. What did the writer miss?
+Use ⌘ on Mac or Ctrl on Windows. The reference opens with its sidebar hidden.
 
-00:00:36  Give any AI the right file.
-Copy Space instructions for AI. Add the passage or screenshot and your request.
+00:00:36  Check the pairing
+Back in the inquiry, choose Locked alignment beneath the title.
 
-An AI with file access saves in place. Otherwise, you save its returned text.
-Instructions identify the folder and article; they do not grant access.
+The original and translation have eight matching blocks each.
+Check the meaning yourself once the structure lines up.
 
-00:00:45  Or use local Codex.
-Install and sign in to Codex CLI. Check the space, article and request, then start a local task.
+00:00:45  Select the vague line
+Copy the sentence or take a screenshot.
 
-Approve individual requests when asked. Stop or take over when needed.
-Request entered, not submitted. External AI chats are not controlled.
+“Add product, size, quantity, delivery city and date. Leave unknowns blank. Update the translation.”
+Choose Note under the selection to save your feedback for later.
 
-00:00:54  Save. The reader updates.
-The revised text stays in the original files.
+00:00:54  Ask your usual AI
+Under Give to AI, choose Instructions for other AI.
 
-In this isolated demo, saving the source and translation refreshed the article in MD Duck.
-Switching reading spaces does not retarget a running Codex task.
+Paste the instructions, sentence and request into your chat. Save the response yourself if needed.
+Copy your own instructions. A file path alone grants no access.
 
-00:01:03  Find and compare changes.
-Filter to changed articles.
-Choose View changes to compare with the last confirmed version.
+00:01:03  Or use local Codex
+Install Codex CLI and sign in on this computer.
 
-Opening an article alone does not clear its marker.
-An external file save is not proof that an AI task has finished.
+Choose the engine, check the folder, select Include current article and enter your request.
+The recording shows an unsent request. No AI task ran.
 
-00:01:12  Keep feedback beside it.
-Leave a note on the passage.
+00:01:12  Find the saved draft
+Save both files in place. MD Duck refreshes the text.
 
-Collect several comments for your AI to address. For bilingual articles, check the meaning and affected translation too.
-Notes stay with the article. You decide what should be revised.
+Select Updated in the sidebar to find the revised article.
+The demo saves a prepared revision in the practice folder.
 
-00:01:21  Reviewed? Mark as viewed.
-After checking facts, wording and the translation, choose Mark as viewed. This revision’s marker clears.
+00:01:21  Is the request clearer?
+Choose “2 changes” below the title.
 
-New saved edits will appear for your next review.
-This updates the comparison baseline. It does not approve publication.
+Compare the last confirmed text on the left with the revision on the right. It now lists product, size and quantity.
+Opening the article keeps the change flag in place.
 
-00:01:30  Approve the publishing handoff.
-Use your own CMS or an authorized AI to publish. Review its preview, then confirm publication.
+00:01:30  Check the translation
+Use the down arrow to see the next change.
 
-Keep article.md, its translation and assets/ locally.
-Publishing is an example handoff. No backend was connected or article published.
+Are the delivery city and preferred date included? Did any unknown detail become a promise?
+After checking both changes, choose Mark as viewed.
 
-00:01:39  Archive. Return when needed.
-Archive completed work in MD Duck, then restore it when it needs an update.
+00:01:39  Keep your local copy
+The change flag has cleared.
 
-Move or back up the whole article folder, including hidden review data.
-Download the examples and try the workflow at your own pace.
+If you want to publish, use your own CMS or an authorized AI. Check the preview and keep your local files.
+Mark as viewed resets the comparison point. No article was published.

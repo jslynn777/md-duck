@@ -45,7 +45,7 @@ npm run preview
 
 页面右上角的语言入口会打开当前页面的另一语言版本，例如 `/guide/` 对应 `/en/guide/`。站点使用静态链接，不保证保留地址中的片段（如 `#ai-setup`）或当前滚动位置。示例 ZIP 由两种语言共用；当前流程截图、录屏、字幕与文字稿分别提供中英文版本。
 
-官网内容对应 `0.1.0-beta.10`，公开下载状态完全由 `src/data/release.ts` 控制。发布准备期间使用 `preparing` 和空下载列表；只有同版本两平台包、对应源码与校验清单验收完成后才改为 `published`，不能把页面内容完成当作安装包已发布。下载入口面向 Apple Silicon Mac（macOS 13+）和 Windows x64（Windows 10+）。Intel Mac、Windows ARM 和 Linux 暂未提供安装包。Mac 构建使用 ad-hoc 临时签名，没有 Apple Developer ID 签名或苹果公证；Windows 安装包没有发布者签名。中英文指南保留各系统的安装提示，不要求关闭系统安全检查。Mac 安装指导依据 [苹果官方说明](https://support.apple.com/zh-cn/102445)。
+官网内容对应 `0.2.0`，公开下载状态完全由 `src/data/release.ts` 控制。发布准备期间使用 `preparing` 和空下载列表；只有同版本两平台包、对应源码与校验清单验收完成后才改为 `published`，不能把页面内容完成当作安装包已发布。下载入口面向 Apple Silicon Mac（macOS 13+）和 Windows x64（Windows 10+）。Intel Mac、Windows ARM 和 Linux 暂未提供安装包。Mac 构建使用 ad-hoc 临时签名，没有 Apple Developer ID 签名或苹果公证；Windows 安装包没有发布者签名。中英文指南保留各系统的安装提示，不要求关闭系统安全检查。Mac 安装指导依据 [苹果官方说明](https://support.apple.com/zh-cn/102445)。
 
 项目仓库为 [jslynn777/md-duck](https://github.com/jslynn777/md-duck)，项目许可证为 GPL-3.0-or-later。安装包的发布状态由 `release.status` 控制；在公开文件验收完成前保持 `preparing`，不生成下载按钮。免费程序与第三方 AI 服务额度分别说明，AI 服务按需由用户连接。
 
@@ -66,16 +66,16 @@ npm run preview
 
 The recommended first exercise is `md-duck-starter.zip`, opened at its `md-duck-starter` folder. `#first-read` gets the user through reading and saving one note without an AI account or key. `#save-markdown` then explains saving a complete chat reply back to an existing Markdown file on Mac or Windows. It includes a separate approximately 33-second real reader recording in each language, showing the saved-file update, before/after comparison and explicit marking as viewed.
 
-The homepage retains six usage scenarios, beta.10 captures in both interface languages, and a 108-second captioned screenshot walkthrough in each language. These longer films are not continuous recordings and do not show a submitted Codex task. The advanced `md-duck-workflow.zip` contains eleven articles, per-article assets, before/after reference snapshots, and bilingual instructions/prompts. For this advanced package only, open the extracted `library/`, not the package root. Read the original first so the reader can compare a later save with its confirmed baseline.
+The homepage retains six usage scenarios, screenshots in both interface languages and a 108-second 0.2.0 walkthrough in each language. These longer films are not continuous recordings and do not show a submitted Codex task. The advanced `md-duck-workflow.zip` contains eleven articles, per-article assets, before/after reference snapshots, and bilingual instructions/prompts. For this advanced package only, open the extracted `library/`, not the package root. Read the original first so the reader can compare a later save with its confirmed baseline.
 
 - Build the starter, workflow and three-space example ZIPs: included in `npm run build`.
 - Refresh the 108-second screenshot films manually: `python3 scripts/build-workflow-video.py` with Pillow and ffmpeg available. The new `md-duck-save-review-{zh,en}.mp4` files have separate real-capture provenance in `ASSETS.md`; do not regenerate them from still images. The site build itself does not need capture or video-production tools.
 - Screenshots and media provenance: `ASSETS.md`.
 - Publication steps describe handing approved files to an external tool; MD Duck remains a reader and reviewer.
 
-### Article spaces (beta.10)
+### Article spaces and native windows (0.2.0)
 
-The homepage and guide explain beta.10 spaces and the optional Codex workflow. Shared anchors are `#spaces`, `#ai-location` and `#codex-tasks`. Feature notices and download metadata share the same release version and status. The guide explains per-space reading preferences, shared AI service settings, local-only identities, actual file permissions, task approvals, stopping and review before publication. The original five-step workflow and four AI prompts remain available; older beta.7 users receive an explicit update note for space switching.
+The homepage and guide use a pair of 0.2.0 screenshots from one demo space. The guide covers `#spaces`, `#windows`, `#ai-revision`, `#ai-location` and `#codex-tasks`. Feature notices and download metadata share the same release version and status. The guide explains per-space reading preferences, shared AI service settings, local-only identities, actual file permissions, task approvals, stopping and review before publication. The original five-step workflow and four AI prompts remain available.
 
 `src/data/preview.ts` selects actual captures under `public/images/spaces/`, including English-interface captures for the English site. Missing captures render no mock image. The captures are from Mac and do not constitute Windows acceptance evidence. The Codex image shows a request before submission, not a running or completed task. The short silent switching video is localized, optional playback and has a readable description. See `ASSETS.md` for provenance.
 
@@ -83,9 +83,9 @@ The homepage and guide explain beta.10 spaces and the optional Codex workflow. S
 
 The homepage `#history` journal uses `src/data/history.ts`, with public release dates and changes checked against each linked GitHub release. The current-download marker derives from `release.ts`. Update this data when publishing a new desktop version; website changes alone are not a new desktop release.
 
-The guide preserves existing anchors and starts with `#first-read`, the Mac/Windows installation links and `#save-markdown`. `#choose-workflow` explains loose drafts, a series or multiple projects. `#choose-ai` now distinguishes three different purposes: external AI chat with manual saving when it lacks file access; optional local Codex tasks using an installed, signed-in CLI; and optional in-reader word explanation/translation using a provider API key. The five-step advanced walkthrough and four copyable prompts remain usable. `src/shared/authoring-guide.ts` in the desktop application is not changed by this website revision.
+The guide preserves existing anchors and starts with `#first-read`, the Mac/Windows installation links and `#save-markdown`. `#choose-workflow` explains loose drafts, a series or multiple projects. `#choose-ai` now distinguishes external AI chats, previewed paragraph edits (API, Claude Code and Gemini CLI), Codex tasks, and in-reader word explanations or translation. The five-step advanced walkthrough and four copyable prompts remain usable. `src/shared/authoring-guide.ts` in the desktop application is not changed by this website revision.
 
-The spaces ZIP now builds reproducibly from `public/examples/md-duck-spaces/`. It includes the product-inquiry article shown in the updated screenshots, plus the previous three-space examples and their license. Do not include generated `.mdduck/`, `.review/`, profiles, space IDs or machine paths in the sample archives.
+The spaces ZIP now builds reproducibly from `public/examples/md-duck-spaces/`. It includes the inquiry draft and reference series shown in the new two-window example, plus the previous three-space examples and their license. Do not include generated `.mdduck/`, `.review/`, profiles, space IDs or machine paths in the sample archives.
 
 ### Community contact
 

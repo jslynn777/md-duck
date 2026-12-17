@@ -41,4 +41,14 @@ export const releaseHistory = [
       en: 'Switch spaces and resume reading. Give any AI a precise article location, or start an independent local Codex task and review its saved changes.',
     },
   },
+  {
+    version: '0.2.0',
+    publishedAt: '2026-12-17T08:13:36Z',
+    date: '2026-12-17',
+    title: { zh: '把前文放在手边。', en: 'Keep a reference open.' },
+    description: {
+      zh: '同一空间开两个窗口，一边审稿，一边翻前文。跨段批注可交给 AI，改完逐字核对。只想调整一句，也能直接微调这一段。',
+      en: 'Open two articles from one space. Send notes across paragraphs to AI, review revisions word by word or edit a paragraph yourself.',
+    },
+  },
 ] as const;

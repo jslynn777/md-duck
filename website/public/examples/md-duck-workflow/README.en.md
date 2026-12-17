@@ -7,7 +7,7 @@ MD Duck reads and reviews local Markdown files. Your AI or editor writes and rev
 ## Add the practice folder as a space
 
 1. Extract the download first. Use Finder on Mac or “Extract All” in Windows File Explorer.
-2. In MD Duck choose File → Open Folder: `Command O` on Mac or `Ctrl O` on Windows. If you already have a space open, use the top-right space name → Add folder….
+2. In MD Duck choose File → Open Folder: `Command O` on Mac or `Ctrl O` on Windows. If you already have a space open, use the top-left space name → Add folder….
 3. **Select the `library` folder inside this package.** Reference snapshots and these instructions sit outside the library so they will not appear as duplicate articles.
 4. In Manage spaces, rename this space “Review practice”. This changes its display name, not the folder on disk.
 5. Open `A clearer product inquiry`, choose side-by-side reading and let it finish loading. **Open the original before saving a revision** so there is a baseline to compare against. Reading, selecting text and commenting require no AI key in MD Duck.
@@ -29,7 +29,7 @@ Choose the handoff that suits you:
 - **Your usual external AI:** in the current article, choose Give to AI → Instructions for other AI → Copy instructions. Paste those instructions with the request and passage or screenshot. An AI with file access saves to the original two files. With a chat-only AI, supply the latest complete source and save its full revision yourself.
 - **Local Codex:** install and sign in to Codex CLI on this computer first; Windows also needs Codex sandbox setup. In Give to AI, check Working folder and Include current article, then enter the request and choose Start local task. Review any approval requests and answer its questions. Use Stop task or Take over when needed. These controls only affect the task started by MD Duck and do not undo already saved changes.
 
-After saving, return to this space: select Updated in the sidebar, open the article and choose View changes. Compare the original and translation, then explicitly Mark as viewed. Merely opening an article leaves its update marker in place. Check whole document checks bilingual markers and structure; it does not judge factual accuracy, rewrite your text or automatically pair the article.
+After saving, return to this space: select Updated in the sidebar, open the article and click the change count below the title. Compare the original and translation, then explicitly Mark as viewed. Merely opening an article leaves its update marker in place. Click the alignment status below the title to check the bilingual markers and structure. MD Duck can infer pairs for display while keeping the original files intact. Check the facts in the translation yourself.
 
 You can practice without connecting AI: **open the original as described above first**, then replace the two corresponding files in `library/01-clearer-product-inquiry/` with the copies in `snapshots/after/`. Do this only in your practice copy. Both versions retain the same eight block IDs; only `request-details` changes.
 
@@ -41,7 +41,7 @@ For a longer series, ask your AI for an outline first, then save one article per
 
 ### Add separate spaces when projects grow
 
-The two series in this practice library can share one space. For unrelated clients or projects, use independent local folders and add each as a space. Switch by name at the top right; each resumes its own article, reading position and preferences. Do not register both a folder and its parent as overlapping spaces.
+The two series in this practice library can share one space. For unrelated clients or projects, use independent local folders and add each as a space. Switch by name at the top left; each resumes its own article, reading position and bilingual layout. Do not register both a folder and its parent as overlapping spaces.
 
 For a ready-made three-folder example, download https://mdduck.com/examples/md-duck-spaces.zip. A space is a folder entry point: it does not duplicate articles or upload them. Copy or sync the complete folders yourself when moving between computers.
 
@@ -63,4 +63,4 @@ Keep the local source, translation and images. Saving a backend draft, publishin
 
 Full guide: https://mdduck.com/en/guide/
 
-The example articles and reused original MD Duck SVG illustrations use GPL-3.0-or-later; see `LICENSE`. Website walkthrough screenshots show the actual Mac beta.10 interface with an independent practice library. The workflow also applies to Windows, with different file-manager names and shortcuts.
+The example articles and reused original MD Duck SVG illustrations use GPL-3.0-or-later; see `LICENSE`. Website walkthrough screenshots show the actual Mac interface with an independent practice library. The workflow also applies to Windows, with different file-manager names and shortcuts.

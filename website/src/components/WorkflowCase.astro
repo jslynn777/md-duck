@@ -5,7 +5,7 @@ import '../styles/workflow.css';
 interface Props { lang: Locale }
 const { lang } = Astro.props;
 const en = lang === 'en';
-const afterCapture = `/images/workflow/read-after${en ? '-en' : ''}.jpg`;
+const afterCapture = `/images/workflow/read-after-v02${en ? '-en' : ''}.jpg`;
 ---
 <section class="workflow-case" id="workflow-case" aria-labelledby="workflow-case-title">
   <header class="workflow-case-heading">
@@ -32,15 +32,16 @@ const afterCapture = `/images/workflow/read-after${en ? '-en' : ''}.jpg`;
   </div>
   <figure class="workflow-after">
     <a href={afterCapture} target="_blank" rel="noopener" aria-label={en ? 'Open the complete revised-article screenshot' : '打开完整的修改后文章截图'}><img src={afterCapture} width="1440" height="940" loading="lazy" alt={en ? 'The revised product-inquiry article and its Chinese translation in the actual MD Duck reader.' : '真实 MD Duck 阅读器中，改后的产品询价文章与对应中文译文。'} /></a>
-    <figcaption>{en ? 'Back in MD Duck: review the saved revision before marking it as viewed. Actual Mac beta.10 capture; the same file workflow works on Windows.' : '回到 MD Duck，复核保存后的修改，再标为已查看。Mac beta.10 实际截图，Windows 使用相同的文件流程。'}</figcaption>
+    <figcaption>{en ? 'Back in MD Duck: review the saved revision before marking it as viewed. Actual Mac 0.2.0 capture. The same file workflow works on Windows.' : '回到 MD Duck，复核保存后的修改，再标为已查看。Mac 0.2.0 实际截图，Windows 使用相同的文件流程。'}</figcaption>
   </figure>
   <div class="workflow-film" id="workflow-video">
     <div class="workflow-film-copy">
-      <p class="workflow-label">{en ? 'A 108-second captioned walkthrough' : '108 秒字幕演示'}</p>
+      <p class="workflow-label">{en ? 'Mac 0.2.0 · 108-second walkthrough' : 'Mac 0.2.0 · 108 秒字幕演示'}</p>
       <h3>{en ? 'Your space. A revision. Your final review.' : '在自己的空间里，把一轮修改看清楚。'}</h3>
-      <p>{en ? 'Actual Mac beta.10 captures, arranged into a silent walkthrough: spaces, two ways to work with AI, saved changes and review. The Codex request is entered but not submitted. Publishing is an example handoff; no backend is connected.' : '用真实 Mac beta.10 界面截图编排：空间、两种 AI 用法、保存改动与复核。无声字幕演示中，Codex 要求仅填写未提交；发布为交接示例，未连接后台。'}</p>
-      <a class="text-link" href="/examples/md-duck-workflow.zip" download>{en ? 'Download the example files' : '下载演示文件，自己试一遍'} <span aria-hidden="true">↓</span></a>
-      <a class="text-link" href={`${localizePath('/guide/', lang)}#ai-workflow`}>{en ? 'Copy the prompts for your own AI' : '复制给你的 AI 的提示词'}</a>
+      <p>{en ? 'Open a reference, select a passage, then compare the saved revisions in both languages. This silent walkthrough uses actual Mac screenshots. The Codex prompt stays in draft and no article is published.' : '从并排翻看参考稿、选中一句话，到核对原稿和译文各改了哪里。演示由 Mac 实拍截图编排，带字幕，无声。Codex 指令只填入草稿，未提交任务或连接后台发布。'}</p>
+      <a class="text-link" href="/examples/md-duck-spaces.zip" download>{en ? 'Download the spaces in the video' : '下载视频中的空间示例'} <span aria-hidden="true">↓</span></a>
+      <a class="text-link" href="/examples/md-duck-workflow.zip" download>{en ? 'Compare the original and revised drafts' : '下载修改前后的文稿'} <span aria-hidden="true">↓</span></a>
+      <a class="text-link" href={`${localizePath('/guide/', lang)}#ai-workflow`}>{en ? 'Copy the prompts for your own AI' : '复制改稿提示词'}</a>
     </div>
     <div class="workflow-film-player">
       <video controls playsinline preload="none" poster={en ? '/images/workflow/video-poster-en.jpg' : '/images/workflow/video-poster.jpg'} width="1920" height="1080" aria-label={en ? 'Captioned MD Duck workflow demonstration' : 'MD Duck 使用流程字幕演示'} data-workflow-video>
@@ -50,7 +51,8 @@ const afterCapture = `/images/workflow/read-after${en ? '-en' : ''}.jpg`;
       </video>
       <p class="workflow-media-links"><a href={`/media/md-duck-workflow-${lang}.txt`}>{en ? 'Full transcript' : '完整文字稿'}</a><a href={`/media/md-duck-workflow-${lang}.mp4`} download>{en ? 'Download video' : '下载视频'}</a></p>
       <details class="workflow-transcript"><summary>{en ? 'Read the text version' : '阅读文字版流程'}</summary><ol>
-        <li>{en ? 'Add independent article folders as spaces. A few drafts can stay together; a series can use numbered subfolders. Switch spaces from the top right.' : '把不同文章文件夹添加为空间。散稿直接放一起，系列按序号分子文件夹；从右上角切换空间。'}</li>
+        <li>{en ? 'Add independent article folders as spaces. A few drafts can stay together; a series can use numbered subfolders. Use the space menu at the top left.' : '把不同文章文件夹添加为空间。散稿直接放一起，系列按序号分子文件夹；从左上角切换空间。'}</li>
+        <li>{en ? 'Open Bilingual Review. Hold ⌘ on Mac or Ctrl on Windows and click a second article to keep a reference beside your draft. Check the alignment status below the title.' : '打开双语审阅空间。按住 Mac 的 ⌘ 或 Windows 的 Ctrl 点击另一篇文章，在旁边打开参考稿。点击标题下的对齐状态检查段落。'}</li>
         <li>{en ? 'Read the article and identify a specific passage to improve. Copy it, capture it or leave a note.' : '读出哪一段需要改进，复制、截图，或在对应位置留批注。'}</li>
         <li>{en ? 'Use any AI with the copied space instructions, or choose an optional local Codex task after installing and signing in to its CLI. Confirm the folder and article before starting.' : '复制空间说明交给任意 AI；也可安装、登录 Codex CLI 后使用可选的本地任务。开始前确认目录和文章。'}</li>
         <li>{en ? 'Save in the original location. An AI with file access can save it; with a chat-only tool, you save its response. Find the changed article and compare it with the last confirmed version.' : '把修改保存回原处。有文件权限的 AI 可直接保存；只能聊天的工具由你保存。找到有改动的文章，与上次确认的版本对照。'}</li>

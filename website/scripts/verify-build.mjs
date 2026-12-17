@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 
 const root = resolve(import.meta.dirname, '../dist');
 const origin = 'https://mdduck.com';
+const versionPattern = /^(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)(?:-beta\.(?:0|[1-9]\d*))?$/;
 const files = [];
 const routes = [
   { file: 'index.html', path: '/', lang: 'zh-CN', alternate: '/en/' },
@@ -62,7 +63,20 @@ for (const route of routes) {
     assert.ok(notice, `${route.path}: feature availability follows the release state`);
     const metadata = attributes(notice[0].slice(0, notice[0].indexOf('>') + 1));
     assert.ok(['preparing', 'published'].includes(metadata['data-feature-release-status']), `${route.path}: explicit feature release state`);
-    assert.match(metadata['data-feature-release-version'], /^\d+\.\d+\.\d+-beta\.\d+$/, `${route.path}: explicit feature version`);
+    assert.match(metadata['data-feature-release-version'], versionPattern, `${route.path}: explicit feature version`);
+    if (!metadata['data-feature-release-version'].includes('-')) {
+      assert.doesNotMatch(html, /Free beta|free MD Duck beta|免费测试版|测试版未|This beta|The beta has/i, `${route.path}: installer copy describes a stable release`);
+    }
+    const mainCapture = `/images/spaces/window-main${route.lang === 'en' ? '-en' : ''}.webp`;
+    const openGraphImage = attributes(html.match(/<meta\b[^>]*property="og:image"[^>]*>/)?.[0] ?? '');
+    assert.equal(openGraphImage.content, origin + mainCapture, `${route.path}: localized reading image for sharing`);
+    if (isHome || isGuide) {
+      assert.match(html, /data-reading-windows/, `${route.path}: shows the two-window example`);
+      for (const path of [mainCapture, mainCapture.replace('window-main', 'window-reference')]) {
+        assert.ok(html.includes(`src="${path}"`) && anchors.some(a => a.href === path), `${route.path}: localized and enlargeable ${path}`);
+      }
+      assert.doesNotMatch(html, /「查看改动」|“View changes”|右上角空间|top-right space/, `${route.path}: current change and space controls`);
+    }
     assert.doesNotMatch(html, /本地预览|新版预览|Local preview|not included in the public/, `${route.path}: no obsolete local-preview availability claims`);
     featureReleases.push(metadata);
   }
@@ -98,7 +112,7 @@ for (const route of routes) {
     const guidePath = route.lang === 'en' ? '/en/guide/' : '/guide/';
     assert.ok(anchors.some(anchor => anchor.href === `${guidePath}#ai-workflow`), `${route.path}: complete writing and revision prompts`);
     assert.ok(ids.includes('spaces-preview'), `${route.path}: spaces feature is directly linkable`);
-    for (const id of ['spaces', 'ai-location', 'codex-tasks']) assert.ok(anchors.some(anchor => anchor.href === `${guidePath}#${id}`), `${route.path}: spaces guide entry ${id}`);
+    for (const id of ['spaces', 'windows', 'ai-revision', 'ai-location', 'codex-tasks']) assert.ok(anchors.some(anchor => anchor.href === `${guidePath}#${id}`), `${route.path}: spaces guide entry ${id}`);
   }
   if (isGuide) {
     assert.match(html, /data-guide-demo/, `${route.path}: guided workflow available`);
@@ -153,7 +167,7 @@ for (const [file, preparation, checksum] of [
   const html = await readFile(resolve(root, file), 'utf8');
   assert.ok(html.includes(preparation) || html.includes(checksum), `${file}: clear release state`);
   const metadata = attributes(html.match(/<section\b[^>]*data-release-version[^>]*>/)?.[0] ?? '');
-  assert.match(metadata['data-release-version'] ?? '', /^\d+\.\d+\.\d+-beta\.\d+$/, `${file}: explicit beta version`);
+  assert.match(metadata['data-release-version'] ?? '', versionPattern, `${file}: explicit release version`);
   assert.ok(['preparing', 'published'].includes(metadata['data-release-status']), `${file}: explicit release state`);
   const artifacts = [...html.matchAll(/<li\b([^>]*)data-release-kind([^>]*)>([\s\S]*?)<\/li>/g)].map(([tag, , , content]) => {
     const item = attributes(tag.slice(0, tag.indexOf('>') + 1));
@@ -211,7 +225,7 @@ for (const metadata of featureReleases) {
   assert.equal(metadata['data-feature-release-version'], downloadManifests[0].version, 'Features and installer version agree');
   assert.equal(metadata['data-feature-release-status'], downloadManifests[0].status, 'Features and installer availability agree');
 }
-const guideIds = ['quickstart', 'file-rules', 'ai-workflow', 'spaces', 'ai-location', 'codex-tasks', 'install', 'install-windows', 'open', 'changes', 'library', 'bilingual', 'pairing-check', 'notes', 'words', 'speech', 'ai-setup', 'privacy', 'faq'];
+const guideIds = ['quickstart', 'file-rules', 'ai-workflow', 'spaces', 'windows', 'choose-ai', 'ai-revision', 'ai-location', 'codex-tasks', 'install', 'install-windows', 'open', 'changes', 'library', 'bilingual', 'pairing-check', 'notes', 'words', 'speech', 'ai-setup', 'privacy', 'faq'];
 for (const file of ['guide/index.html', 'en/guide/index.html']) {
   const html = await readFile(resolve(root, file), 'utf8');
   for (const id of guideIds) assert.ok(html.includes(`id="${id}"`), `${file}: shared guide anchor ${id}`);
@@ -222,5 +236,11 @@ for (const route of routes.filter(route => !route.noindex)) assert.ok(sitemap.in
 for (const language of ['zh-CN', 'en', 'x-default']) assert.equal((sitemap.match(new RegExp(`hreflang="${language}"`, 'g')) || []).length, 6, `Sitemap ${language} alternate on every page`);
 assert.ok((await stat(resolve(root, 'examples/a-slower-morning.zip'))).size > 0, 'Sample is downloadable');
 assert.ok((await stat(resolve(root, 'examples/md-duck-starter.zip'))).size > 0, 'Starter series is downloadable');
-assert.ok((await stat(resolve(root, 'examples/md-duck-spaces.zip'))).size > 0, 'Spaces example is downloadable');
+const spacesZip = await readFile(resolve(root, 'examples/md-duck-spaces.zip'));
+for (const article of ['01-clearer-product-inquiry', '02-size-and-quantity']) {
+  for (const filename of ['article.md', 'article.zh.md']) {
+    const path = `md-duck-spaces/Bilingual Review/${article}/${filename}`;
+    assert.ok(spacesZip.includes(path), `Two-window example includes ${path}`);
+  }
+}
 console.log(`Verified ${pages.length} bilingual HTML pages, ${checked} local references, matching release metadata, guide anchors, language switches, canonical and hreflang links, sitemap and sample archive.`);

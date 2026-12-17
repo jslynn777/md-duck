@@ -5,6 +5,7 @@ import WorkflowCase from './WorkflowCase.astro';
 import UsageScenarios from './UsageScenarios.astro';
 import SpacesPreview from './SpacesPreview.astro';
 import ReleaseHistory from './ReleaseHistory.astro';
+import ReadingWindows from './ReadingWindows.astro';
 import { localizePath, type Locale } from '../i18n';
 import { release } from '../data/release';
 import '../styles/home.css';
@@ -15,28 +16,22 @@ const route = (path: string) => localizePath(path, lang);
 const available = release.status === 'published' && release.artifacts.length > 0;
 const copy = en ? {
   title: 'MD Duck — Write anywhere. Read closely here.',
-  description: 'Open local Markdown articles, read closely, leave annotations and review changes. Free desktop reading for Mac and Windows, with optional AI workflows.',
+  description: 'Compare local Markdown drafts in separate windows. Read English and Chinese together, annotate passages and review AI edits word by word. Free for Mac and Windows.',
   headline: ['Write anywhere.', 'Read closely here.'],
-  intro: 'Open the Markdown (.md) articles on your computer. Read closely, leave annotations and check what changed. Start reading without an account or any AI setup.',
+  intro: 'Open a local Markdown file. Read it alongside its translation, leave a note across paragraphs and check exactly what your AI changed. No account or AI setup required to read.',
   download: available ? 'Download for free' : 'See release status', try: 'Your first read in 3 minutes',
   platforms: available ? 'Apple Silicon Mac · Windows x64 · Free & open source' : 'Public Mac and Windows installers in preparation',
-  label: 'Local Markdown', purpose: 'Reading & review',
-  aside: 'Your folders hold the work. Spaces keep projects within reach. MD Duck gives you a quiet place to read and make the final call.',
-  readingAlt: 'An actual MD Duck window with the sample product-inquiry article and its Chinese translation.',
-  previewLabel: 'Mac beta.10 · independent sample library · Windows instructions included', full: 'View the full screenshot',
-  note: 'Read it closely.\nWhat is still\ntoo vague?', guide: 'See the complete workflow',
+  label: 'Keep the draft.', purpose: 'Open a reference.',
+  aside: 'Right-click another article in the sidebar and choose “Open in new window”. Check a detail without losing your place.',
 } : {
   title: 'MD Duck — 写在哪里都可以，认真读一遍在这里。',
-  description: '打开电脑里的 Markdown 文章，阅读、批注、核对修改。免费的 Mac 和 Windows 本地阅读器，不配置 AI 也能开始阅读。',
+  description: 'MD Duck 是免费的 Mac 和 Windows 本地 Markdown 阅读器。多窗口并排查阅，中英对照、跨段批注，逐字核对 AI 改动。',
   headline: ['写在哪里都可以，', '认真读一遍在这里。'],
-  intro: '打开电脑里的 Markdown（.md）文章，认真阅读、留下批注、核对修改。不用注册，也不用配置 AI，就能开始读。',
+  intro: '打开本地 Markdown（.md）文章，对照译文，跨段留批注。AI 改完稿，逐字看清改了哪里。阅读无需注册，也不用配置 AI。',
   download: available ? '免费下载' : '查看发布状态', try: '3 分钟开始阅读',
   platforms: available ? 'Mac 苹果芯片 · Windows x64 · 免费开源' : 'Mac / Windows 公开安装包准备中',
-  label: '本地 Markdown', purpose: '精读与审阅',
-  aside: '文件夹装着文章，空间让项目随手可达。MD Duck 留出一个安静的位置，让你看清内容，再决定是否发布。',
-  readingAlt: 'MD Duck 真实窗口中，产品询价演示文章与中文译文并排展示。',
-  previewLabel: 'Mac beta.10 实际截图 · 独立演示文章库 · 附 Windows 用法', full: '查看完整截图',
-  note: '认真读一遍，\n哪里还说得\n不够具体？', guide: '查看完整使用流程',
+  label: '一边读新稿，', purpose: '一边翻前文。',
+  aside: '在侧栏右键另一篇文章，选「在新窗口打开」。翻到上篇核对一个数字，手里这篇还停在原处。',
 };
 ---
 <Layout lang={lang} title={copy.title} description={copy.description}>
@@ -47,21 +42,17 @@ const copy = en ? {
         <p class="editorial-intro">{copy.intro}</p>
         <div class="editorial-actions"><a class="button button-dark" href={route('/download/')}>{copy.download}</a><a class="text-link" href={`${route('/guide/')}#first-read`}>{copy.try}</a></div>
         <p class="editorial-platforms">{copy.platforms}</p>
-        <nav class="editorial-jump-links" aria-label={en ? 'Explore MD Duck' : '了解 MD Duck'}><a href="#spaces-preview">{en ? 'Spaces & AI' : '空间与 AI'}</a><a href="#scenarios">{en ? 'Ways to use it' : '实际用法'}</a><a href="#history">{en ? 'Release journal' : '成长记录'}</a></nav>
+        <nav class="editorial-jump-links" aria-label={en ? 'Explore MD Duck' : '了解 MD Duck'}><a href={route('/guide/#windows')}>{en ? 'Side by side' : '多窗口阅读'}</a><a href="#spaces-preview">{en ? 'Spaces & AI' : '空间与 AI'}</a><a href="#scenarios">{en ? 'Ways to use it' : '实际用法'}</a><a href="#history">{en ? 'Release journal' : '成长记录'}</a></nav>
       </div>
       <aside class="editorial-margin">
-        <p class="editorial-folio" aria-hidden="true">01</p>
+        <p class="editorial-folio">v{release.version} · {en ? 'New windows' : '多窗口阅读'}</p>
         <h2>{copy.label}<br />{copy.purpose}</h2>
         <p>{copy.aside}</p>
         <p class="editorial-signature" lang="en">The<br />Editor’s Proof</p>
         <img class="editorial-decoration" src="/images/editorial/decoration.png" alt="" width="1122" height="1402" aria-hidden="true" />
       </aside>
     </section>
-    <figure class="editorial-product" id="preview">
-      <a class="editorial-product-image" href={en ? "/images/workflow/read-before-en.jpg" : "/images/workflow/read-before.jpg"} target="_blank" rel="noopener" aria-label={copy.full}><img src={en ? "/images/workflow/read-before-en.jpg" : "/images/workflow/read-before.jpg"} width="1440" height="940" alt={copy.readingAlt} fetchpriority="high" /></a>
-      <div class="editorial-proof-note" aria-hidden="true"><img src="/images/editorial/proof-arrow.png" alt="" width="2172" height="724" /><p>{copy.note}</p></div>
-      <figcaption><span>{copy.previewLabel}</span><a href={route('/guide/#quickstart')}>{copy.guide}</a></figcaption>
-    </figure>
+    <ReadingWindows lang={lang} hero />
     <SpacesPreview lang={lang} />
     <HomeWalkthrough lang={lang} />
     <WorkflowCase lang={lang} />

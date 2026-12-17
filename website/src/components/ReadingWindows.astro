@@ -1,0 +1,44 @@
+---
+import { localizePath, type Locale } from '../i18n';
+interface Props { lang: Locale; hero?: boolean }
+const { lang, hero = false } = Astro.props;
+const en = lang === 'en';
+const windows = [
+  { key: 'main', width: 1180, label: en ? 'The draft' : '正在审阅', alt: en ? 'MD Duck with a product inquiry in English alongside its Chinese translation, with the article list open.' : 'MD Duck 主窗口打开文章列表，中英文并排审阅一篇产品询价稿。' },
+  { key: 'reference', width: 900, label: en ? 'The reference' : '随手参照', alt: en ? 'A second MD Duck window with a reference article on size and quantity, with the sidebar hidden.' : '同一空间的参考窗口收起侧栏，单独显示尺寸和数量的说明。' },
+];
+---
+<figure class:list={['reading-windows', { hero }]} id={hero ? 'preview' : undefined} data-reading-windows>
+  <div class="reading-pair">
+    {windows.map((item, index) => {
+      const url = `/images/spaces/window-${item.key}${en ? '-en' : ''}.webp`;
+      return <a href={url} target="_blank" rel="noopener" aria-label={en ? `Enlarge · ${item.label}` : `放大查看 · ${item.label}`}>
+        <span><i aria-hidden="true">0{index + 1}</i>{item.label}</span>
+        <img src={url} width={item.width} height="820" alt={item.alt} loading={hero ? 'eager' : 'lazy'} fetchpriority={hero && !index ? 'high' : 'auto'} />
+      </a>
+    })}
+  </div>
+  <figcaption>
+    <span>{en ? 'Two windows in one space · Mac 0.2.0 · Select either image to enlarge' : '同一空间，两个窗口 · Mac 0.2.0 实拍 · 点击任一窗口放大'}</span>
+    {hero && <a class="text-link" href={localizePath('/guide/#windows', lang)}>{en ? 'Try it on Mac or Windows' : 'Mac 和 Windows 怎么操作'}</a>}
+  </figcaption>
+</figure>
+<style>
+  .reading-windows { margin: 26px 0 30px; }
+  .reading-windows.hero { margin: 44px 0 0; }
+  .reading-pair { display: grid; grid-template-columns: minmax(0,118fr) minmax(0,90fr); gap: clamp(12px,1.6vw,23px); }
+  .reading-pair a { display: block; color: var(--accent); text-decoration: none; cursor: zoom-in; }
+  .reading-pair span { display: flex; align-items: center; gap: 12px; margin-bottom: 12px; font: 500 16px/1.55 var(--serif); }
+  .reading-pair span::after { content: ''; flex: 1; height: 1px; background: var(--line); }
+  .reading-pair i { font: italic 19px/1 Georgia, serif; }
+  .reading-pair img { display: block; width: 100%; height: auto; border: 1px solid #554c4136; border-radius: 8px; box-shadow: 0 16px 24px -14px #39352a52; }
+  .reading-pair a:hover img, .reading-pair a:focus-visible img { border-color: var(--accent); }
+  .reading-windows figcaption { display: flex; align-items: baseline; justify-content: space-between; flex-wrap: wrap; margin-top: 20px; gap: 6px 20px; font: 14px/1.75 var(--sans); color: var(--muted); }
+  @media (max-width: 620px) {
+    .reading-windows.hero { margin-top: 29px; }
+    .reading-pair { grid-template-columns: 1fr; gap: 20px; }
+    .reading-pair a:last-child { width: 82%; justify-self: end; }
+    .reading-pair span { font-size: 15px; margin-bottom: 8px; }
+    .reading-windows figcaption { margin-top: 15px; }
+  }
+</style>

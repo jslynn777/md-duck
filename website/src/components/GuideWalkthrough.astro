@@ -6,26 +6,26 @@ import '../styles/workflow.css';
 interface Props { lang: Locale }
 const { lang } = Astro.props;
 const en = lang === 'en';
-const capture = (name: string) => `/images/workflow/${name}${en ? '-en' : ''}.jpg`;
+const capture = (name: string) => `/images/workflow/${name}-v02${en ? '-en' : ''}.jpg`;
 const steps = en ? [
   ['Open a space', 'Give the article a local home.', 'Unzip the example and add its library folder to MD Duck. It becomes a space you can reopen by name. Ask your AI to save Markdown there; with a chat-only AI, save the files yourself. Start with the sample article before using your own work.'],
   ['Read closely', 'Find the part that needs more detail.', 'Open the article and read at a comfortable size. Our sample says “Tell the supplier what you need” without listing the details. Select the passage or capture it. For several issues, save annotations as you read.'],
   ['Ask your AI', 'Tell it which file and what to change.', 'Open Give to AI. Use Instructions for other AI with your usual tool, or start an optional local Codex task. Include the current article and a focused request: add product, size, quantity, delivery city and date; keep unknown facts as placeholders and update the companion translation.'],
-  ['Review changes', 'Find the saved revision, then check it.', 'After the original files are saved, select Updated in the sidebar and open the article. View changes compares the last confirmed text with the current files. Read both languages and check images. Only choose Mark as viewed after reviewing; opening the article alone leaves the marker in place.'],
+  ['Review changes', 'Find the saved revision, then check it.', 'After the original files are saved, select Updated in the sidebar and open the article. Select the change count below the title to compare with the last confirmed text. Read both languages and check images. Only choose Mark as viewed after reviewing; opening the article alone leaves the marker in place.'],
   ['Publish & archive', 'Keep the source. Publish only if you need to.', 'You can finish with a reviewed local article. If you want to publish, use your own publishing tool or an external AI with backend access. Check the destination and preview, confirm publication and verify the public page. Archive completed articles in MD Duck; restore them when needed.'],
 ] : [
   ['打开空间', '先给文章一个本地位置。', '解压演示文件，把其中的 library 文件夹添加到 MD Duck，之后按空间名称就能回来。让 AI 把 Markdown 保存到这里；只能聊天的 AI 返回的内容，由你保存。先用演示文章熟悉流程。'],
   ['认真阅读', '找到需要讲得更具体的地方。', '打开文章，调到舒服的字号。演示文章只说「告诉供应商你的需求」，却没解释要提供哪些信息。选中这一段，或给它截图。想一次整理多处问题，可以边读边保存批注。'],
   ['交给 AI', '说清楚改哪篇、怎么改。', '点「交给 AI」，把「其他 AI 的空间说明」交给你熟悉的工具，或使用可选的本地 Codex 任务。带上当前文章和具体要求：补清产品、规格、数量、城市与日期；未知信息用占位符，同步对应译文。'],
-  ['复核改动', '先找到改过的文章，再确认。', '原文件保存后，在侧栏点「有改动」，打开文章，再点「查看改动」，对照上次确认和现在的内容。读完原文、译文并核对图片，才点「标为已查看」；只是打开文章，提示不会消失。'],
+  ['复核改动', '先找到改过的文章，再确认。', '原文件保存后，在侧栏点「有改动」，打开文章，再点标题下的改动数量，对照上次确认和现在的内容。读完原文、译文并核对图片，才点「标为已查看」；只是打开文章，提示不会消失。'],
   ['发布归档', '留好原稿，按需发布。', '只在本地阅读审阅，到这里就可以结束。需要发布时，用自己的发布工具或有后台权限的外部 AI，检查目标位置和预览，确认后核对公开页面。完成的文章可在 MD Duck 归档，需要更新时恢复。'],
 ];
 const platformNotes = en ? {
-  mac: ['Mac: unzip in Finder. Use ⌘ O to open library, or the top-right space menu → Add folder….', 'Mac: select and copy with ⌘ C, or capture with Shift ⌘ 4.', 'Mac: paste the copied space instructions and passage with ⌘ V, or attach your screenshot.', 'Mac: save with ⌘ S if you edit manually. In MD Duck, choose Updated → View changes.', 'Mac: reveal the article in Finder from its ⋯ menu. Back up the complete folder.'],
-  windows: ['Windows: use Extract All. Open library with Ctrl O, or use the top-right space menu → Add folder….', 'Windows: select and copy with Ctrl C, or capture with Win Shift S.', 'Windows: paste the space instructions and passage with Ctrl V. Attach a screenshot if the AI accepts images.', 'Windows: save with Ctrl S if you edit manually. In MD Duck, choose Updated → View changes.', 'Windows: reveal the article in File Explorer from its ⋯ menu. Back up the complete folder.'],
+  mac: ['Mac: unzip in Finder. Use ⌘ O to open library, or the top-left space menu → Add folder….', 'Mac: select and copy with ⌘ C, or capture with Shift ⌘ 4.', 'Mac: paste the copied space instructions and passage with ⌘ V, or attach your screenshot.', 'Mac: save with ⌘ S if you edit manually. In MD Duck, choose Updated, then click the change count below the article title.', 'Mac: reveal the article in Finder from its ⋯ menu. Back up the complete folder.'],
+  windows: ['Windows: use Extract All. Open library with Ctrl O, or use the top-left space menu → Add folder….', 'Windows: select and copy with Ctrl C, or capture with Win Shift S.', 'Windows: paste the space instructions and passage with Ctrl V. Attach a screenshot if the AI accepts images.', 'Windows: save with Ctrl S if you edit manually. In MD Duck, choose Updated, then click the change count below the article title.', 'Windows: reveal the article in File Explorer from its ⋯ menu. Back up the complete folder.'],
 } : {
-  mac: ['Mac：在 Finder 中解压，按 ⌘ O 打开 library；也可用右上角空间菜单「添加文件夹…」。', 'Mac：选中原文按 ⌘ C，或用 Shift ⌘ 4 截取这一段。', 'Mac：按 ⌘ V 粘贴空间说明和原文，也可把截图文件附到 AI 对话里。', 'Mac：手动编辑时按 ⌘ S 保存；回到 MD Duck 后点「有改动」→「查看改动」。', 'Mac：用文章的「⋯」菜单在 Finder 中显示；备份时保留整个文件夹。'],
-  windows: ['Windows：在文件资源管理器中「全部解压缩」，按 Ctrl O 打开 library；也可用右上角空间菜单「添加文件夹…」。', 'Windows：选中原文按 Ctrl C，或用 Win Shift S 截取这一段。', 'Windows：按 Ctrl V 粘贴空间说明和原文；AI 支持时也可以直接贴入截图。', 'Windows：手动编辑时按 Ctrl S 保存；回到 MD Duck 后点「有改动」→「查看改动」。', 'Windows：用文章的「⋯」菜单在文件资源管理器中显示；备份时保留整个文件夹。'],
+  mac: ['Mac：在 Finder 中解压，按 ⌘ O 打开 library；也可用左上角空间菜单「添加文件夹…」。', 'Mac：选中原文按 ⌘ C，或用 Shift ⌘ 4 截取这一段。', 'Mac：按 ⌘ V 粘贴空间说明和原文，也可把截图文件附到 AI 对话里。', 'Mac：手动编辑时按 ⌘ S 保存；回到 MD Duck 后点「有改动」→ 标题下的改动数量。', 'Mac：用文章的「⋯」菜单在 Finder 中显示；备份时保留整个文件夹。'],
+  windows: ['Windows：在文件资源管理器中「全部解压缩」，按 Ctrl O 打开 library；也可用左上角空间菜单「添加文件夹…」。', 'Windows：选中原文按 Ctrl C，或用 Win Shift S 截取这一段。', 'Windows：按 Ctrl V 粘贴空间说明和原文；AI 支持时也可以直接贴入截图。', 'Windows：手动编辑时按 Ctrl S 保存；回到 MD Duck 后点「有改动」→ 标题下的改动数量。', 'Windows：用文章的「⋯」菜单在文件资源管理器中显示；备份时保留整个文件夹。'],
 };
 ---
 <section class="guide-start" id="quickstart" aria-labelledby="quickstart-title">
@@ -39,7 +39,7 @@ const platformNotes = en ? {
   <p class="guide-small">{en ? 'This optional package is different from the beginner example: it includes before-and-after files and a publishing handoff. Open its library folder, read the original first, then follow the README to apply and review the revision.' : '这份可选的进阶包与入门练习不同，包含修改前后文章和发布交接示例。打开它里面的 library 文件夹，先读原稿建立起点，再按 README 保存改稿、查看变化。'}</p>
   <div class="guide-demo" data-guide-demo data-lang={lang}>
     <div class="guide-demo-top">
-      <span>{en ? 'Five steps · Mac beta.10 captures · Mac & Windows instructions' : '五步操作 · Mac beta.10 实际截图 · 附 Mac / Windows 用法'}</span>
+      <span>{en ? 'Five steps · Mac 0.2.0 captures · Mac & Windows instructions' : '五步操作 · Mac 0.2.0 实拍 · 附 Mac / Windows 用法'}</span>
       <fieldset class="guide-platform">
         <legend class="sr-only">{en ? 'Your operating system' : '你使用的系统'}</legend>
         <label><input type="radio" name="guide-platform" value="mac" checked /><span>Mac</span></label>
@@ -59,7 +59,7 @@ const platformNotes = en ? {
         </div></div> : i === 1 || i === 3 ? <figure class="guide-real-capture">
           <a href={i === 1 ? capture('selection') : capture('change-review')} target="_blank" rel="noopener">
             <img src={i === 1 ? capture('selection') : capture('change-review')} width="1440" height="940" loading="lazy" alt={i === 1 ? (en ? 'Selecting the original paragraph in MD Duck.' : '在 MD Duck 中选中原段落。') : (en ? 'MD Duck compares saved changes against the last confirmed article.' : 'MD Duck 对照上次确认的文章与本次保存后的修改。')} />
-          </a><figcaption>{en ? 'Actual Mac beta.10 capture. Click to enlarge; the steps above include Windows.' : 'Mac beta.10 实际截图，点击放大；上方可切换 Windows 操作说明。'}</figcaption>
+          </a><figcaption>{en ? 'Actual Mac 0.2.0 capture. Click to enlarge; the steps above include Windows.' : 'Mac 0.2.0 实际截图，点击放大；上方可切换 Windows 操作说明。'}</figcaption>
         </figure> : <div class="guide-handoff-example">
           <p class="workflow-label">{i === 2 ? (en ? 'One request, either AI route' : '一份具体要求，两种交接方式') : (en ? 'Publishing handoff example · no backend connected' : '发布交接示例 · 未连接真实后台')}</p>
           {i === 2 ? <blockquote>{en ? '“Explain which product, size, quantity, delivery city and date to include. Use placeholders for unknown facts. Update both language files.”' : '“请说明要写清产品、规格、数量、收货城市和日期。未知信息用占位符，不要编造；同步更新中英文文件。”'}</blockquote> : <blockquote>{en ? '“Use this approved article. Show me the target and final content. After I confirm, publish and return the live URL. Keep my local files.”' : '“以这份确认好的文章为准。先给我检查目标位置和最终内容；等我确认后再发布，返回线上链接。保留本地文件。”'}</blockquote>}

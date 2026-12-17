@@ -2,11 +2,11 @@
 
 MD Duck is free to use. The Mac package targets Apple Silicon (M-series chips) and requires macOS 13 or later. It has been checked on one Mac running macOS 27. See [Downloads](/en/download/) for files, versions and checksums. An Intel Mac installer is not provided.
 
-Open the DMG and drag MD Duck into **Applications**. Eject the disk image after copying, then launch the installed app. Before updating a beta, back up your whole article library, including hidden `.review/` and `.mdduck/` folders.
+Open the DMG and drag MD Duck into **Applications**. Eject the disk image after copying, then launch the installed app. Before updating, back up your whole article library, including hidden `.review/` and `.mdduck/` folders.
 
 ### Does macOS block the first launch?
 
-This beta has no Apple Developer ID signature or notarization. If you are certain the file came from this project's release links and has not been altered, follow [Apple's official instructions](https://support.apple.com/en-us/102445) to allow this app:
+The Mac app has no Apple Developer ID signature or notarization. If you are certain the file came from this project's release links and has not been altered, follow [Apple's official instructions](https://support.apple.com/en-us/102445) to allow this app:
 
 1. Try opening MD Duck, then open **System Settings → Privacy & Security**.
 2. Find the notice for MD Duck and click **Open Anyway**.
@@ -18,29 +18,29 @@ If **Open Anyway** is unavailable, or the alert says the app is damaged or will 
 
 Choose the **Windows x64 installer** for Windows 10 or later on a 64-bit Intel / AMD computer. Run the downloaded EXE, choose an installation folder and open MD Duck from the Start menu. The installer runs per user and normally does not require administrator privileges. There is no Windows ARM installer yet.
 
-The beta has no Windows publisher signature, so Windows may show a source warning. Confirm the file came from [this project's Downloads page](/en/download/) and compare its SHA-256. You do not need to disable system protection. In PowerShell, use `Get-FileHash -Algorithm SHA256 "full file path"`; on Mac, use `shasum -a 256 "full file path"`.
+The installer has no Windows publisher signature, so Windows may show a source warning. Confirm the file came from [this project's Downloads page](/en/download/) and compare its SHA-256. You do not need to disable system protection. In PowerShell, use `Get-FileHash -Algorithm SHA256 "full file path"`; on Mac, use `shasum -a 256 "full file path"`.
 
 Local speech also requires the **Microsoft Visual C++ v14 x64 runtime**. If it is missing or speech cannot start, install the x64 runtime using [Microsoft's official instructions](https://learn.microsoft.com/en-us/cpp/windows/latest-supported-vc-redist?view=msvc-170). You do not need to buy Visual Studio. The runtime installer may need administrator privileges; reading and annotations do not require it.
 
-Windows automated checks passed for packaged and installed-app spaces, startup restoration, change review, offline synthesis with all five voices, and installation and uninstallation in a path containing Chinese characters and spaces. Hands-on desktop use and speaker playback have not been validated. Back up your whole article library, including hidden `.review/` and `.mdduck/` folders, before updating. Install the new version into the same location; articles stay in the folders you choose.
+Windows automated checks cover installation, startup restoration, spaces, multiple windows, bilingual review, saved changes and offline speech synthesis. Hands-on desktop use and speaker playback have not been validated. Back up your whole article library, including hidden `.review/` and `.mdduck/` folders, before updating. Install the new version into the same location; articles stay in the folders you choose.
 
 <h2 id="open">Open your first article</h2>
 
-Choose **Open folder** or **Open a file** in MD Duck, or drop a Markdown file into the window. After opening a folder, choose an article from the directory tree on the left. A source file and its associated Chinese translation open as one article.
+Choose **Open Folder** or **Open Markdown File** in MD Duck, or drop a Markdown file into the window. After opening a folder, choose an article from the directory tree on the left. A source file and its associated Chinese translation open as one article.
 
 For your first session, follow [Start reading in 3 minutes](#first-read): download the recommended practice library, unzip it, open the `md-duck-starter` folder, and select its first article. **Open example** inside the app is another way to try reading.
 
-Keep using your preferred AI or editor to change the text. If your AI only chats, follow [Save your AI revision](#save-markdown) to save the complete response back to the original file. MD Duck refreshes the reading view when you save. Use **Typography** to adjust text size, and **Settings** to change the interface language.
+To correct a sentence, hold `⌘` on Mac or `Ctrl` on Windows and double-click a paragraph. Edit the Markdown and save. For longer revisions, keep using your preferred AI or editor. If your AI only chats, follow [Save your AI revision](#save-markdown) to save the complete response back to the original file. MD Duck refreshes the reading view when you save. Use **Typography** to adjust text size, and **Settings** to change the interface language.
 
 <h2 id="review-workflow">Find a comfortable review routine</h2>
 
 Work on one clear question at a time. Copy or capture a vague passage and send a specific request to your AI. If you prefer finishing the article first, save [annotations](#notes) and hand over the comments together. Either approach works.
 
-Choose the right space and open the article before [copying its AI instructions](#ai-location) or [starting a Codex task](#codex-tasks). While a task runs, you can read another space. Return to the original space and use **Updated** to find the files that need reviewing.
+Choose the right space and open the article before [copying its AI instructions](#ai-location), [revising from notes](#ai-revision) or [starting a Codex task](#codex-tasks). While a task runs, you can read another space. Return to the original space and use **Updated** to find the files that need reviewing.
 
 | What you see | What it means | What you do next |
 | --- | --- | --- |
-| File saved | Content has been written to local files. | Open **View changes** and check the result. |
+| File saved | Content has been written to local files. | Select the change count below the title and check the result. |
 | Task finished | The AI has finished this task. | Check its report and the actual files; completion does not guarantee the requested result. |
 | Mark as viewed | You confirmed reading this round of changes. | Request another revision if needed. |
 | Final | An article progress label you set yourself. | Check the publishing destination and preview. |
@@ -55,7 +55,7 @@ Keep only the side panel you need open; use a single language in a narrow window
 A saved file does not mean you have read its new contents. MD Duck compares the current original and translation separately against your last confirmed version. Saving the same contents again does not create an alert.
 
 1. **Find the article.** The sidebar marks it **Updated** and shows a count beside its folder. Select **Updated** to show unreviewed changes within **All** or **Archived**. Search and your selected sort order still apply.
-2. **Read the comparison.** The article banner tells you whether the original, translation or both have changed. Choose **View changes** for paragraph comparisons, move to the previous or next change, or locate it in the article. Deleted text stays visible in the comparison.
+2. **Read the comparison.** Click the change count below the title, such as **2 changes**. Red shows deletions and green shows additions. Step through each change or see it highlighted in the article. Revert an individual paragraph to its last confirmed text if needed.
 3. **Confirm when ready.** Choose **Mark as viewed** after checking the revision. Opening, switching or closing an article does not clear its marker. Confirmation also leaves the article's review progress unchanged.
 
 **The first check creates a starting point.** When the updated app first encounters an article, it saves the current contents as its initial snapshot. It does not flag your entire existing library or recover revisions made before installation. Later edits made while MD Duck is closed can be detected when you reopen the library.
@@ -105,7 +105,9 @@ When an external move or rename can be matched reliably to the original article,
 
 <h2 id="bilingual">Read the original alongside its translation</h2>
 
-Use **English**, **Chinese**, or **Side by side** in the toolbar to switch views. If you already have a Chinese translation, place both files in the same folder with matching names:
+Use **English**, **Chinese**, or **Side by side** in the toolbar to switch views, or press `1`, `2`, `3` when you are not typing. In **Reading appearance → Bilingual layout**, choose **Side by side** to compare columns, **Interleaved** for narrow windows or **Reveal** to read the original first.
+
+If you already have a Chinese translation, place both files in the same folder with matching names:
 
 ```text
 notes.md          Original
@@ -124,6 +126,10 @@ After you [connect your own AI service](#ai-setup), an article without a Chinese
 
 You can read without connecting AI. When you want a translation, click **Chinese** or **Side by side**, then choose an existing file or connect a service.
 
+### Update only the passages you revised
+
+With an AI service connected, open the translation status below the title and choose **Preview sync**. Review translations of new and changed passages before approving the write. For an existing translation without a sync record, use **Preview first sync** to establish a baseline. You can also retranslate or polish one Chinese paragraph.
+
 ### Match paragraphs across two drafts
 
 AI-generated translations save their paragraph alignment automatically. For translations you prepare yourself, add the same marker before matching paragraphs:
@@ -138,23 +144,23 @@ On Saturday, I leave my phone at home.
 星期六，我把手机留在家里。
 ```
 
-Give each pair a different marker name. Use **Copy convention** in Settings to share these instructions with the person or AI preparing your article. Without matching markers or a valid translation record, files can still be read in two columns, but their paragraphs will not align precisely.
+Give each pair a different marker name. Use **Copy convention** in Settings to share these instructions with the person or AI preparing your article. Where markers are missing, MD Duck can infer matches from paragraph structure. Drafts with very different structures can scroll together by reading progress in independent columns.
 
 <h2 id="pairing-check">Check paragraph pairing across the article</h2>
 
-The pairing notice in the side-by-side view explains which existing relationships are in use and whether content remains unpaired. Choose **Check whole document** to see paired and unpaired counts and a list of issues for the entire article, including problems beyond its first few paragraphs.
+In bilingual view, click the alignment status below the article title, such as **Inferred alignment** or **Partially aligned**. The report counts paired and unpaired paragraphs and lists places to check throughout the article.
 
 The check reports duplicate markers, markers without content or a matching marker on the other side, unmarked content, differences in marker order and paragraph structure, and stale or invalid translation records. Click an original or Chinese line number in an issue to return to that side and highlight the nearby text. Markers are hidden in the reading view; use the line number to make changes in your editor.
 
-The check only reads files and preserves your current reading view. It does not assign pairs, add markers or rewrite the original or translation. Save changes in your editor, then check again. **Matching structure does not establish translation accuracy**; compare meanings with the original yourself.
+Checking alone does not write to either file. Choose **Preview pairing lock** to inspect proposed changes to both files. **Confirm and lock pairs** writes matching block IDs and leaves unmatched paragraphs alone. Check the translation itself for accuracy.
 
 <h2 id="notes">Use comments when you want to collect changes</h2>
 
-You can send a screenshot or copied passage straight to your AI. To finish reading before revising, or keep track of several rounds, select a sentence, choose **Note**, write a comment and save. The shortcut is `Option + Enter` on Mac and `Alt + Enter` on Windows. Open **Notes** in the toolbar to see the article's comments together.
+You can send a screenshot or copied passage straight to your AI. To finish reading before revising, or keep track of several rounds, select a sentence or drag across paragraphs, choose **Note**, write a comment and save. The shortcut is `Option + Enter` on Mac and `Alt + Enter` on Windows. Open **Notes** in the toolbar to see the article's comments together.
 
 - Click a quotation to return to its English or Chinese source.
 - Click the pencil to edit a comment. Unfinished changes are kept as local drafts.
-- Copy one comment or all open comments to pass to an editor or AI tool.
+- Copy one comment or all open comments, or select **Give to AI** to [prepare a revision request](#ai-revision).
 - After the text changes, review comments marked **Check again** and confirm what has been resolved.
 
 Notes are saved beside the article, without changing its text. Continue unfinished comments from **Drafts** in the notes panel. If local draft storage is unavailable, closing the app lets you return to save the note or explicitly discard unsaved drafts.
@@ -178,23 +184,27 @@ Contextual AI explanations currently use Chinese.
 
 <h2 id="speech">Listen, then read it again</h2>
 
-Move the pointer beside a paragraph and click its read-aloud button, or listen to a word or sentence from the word card. Choose a voice and speed in Settings. Press `Esc` to stop.
+Click the read-aloud button beside a paragraph to keep listening from there. Choose 0.8×, 1.0× or 1.2× in the floating bar, and press `Esc` to stop. Choose a voice in Settings or listen to an individual word or sentence from the word card.
 
 Speech uses the Kokoro model on your computer, with five British and American voices. The first playback request needs an internet connection to download about 92 MB; an existing valid model cache is reused. Opening the app alone does not trigger a download. Once ready, speech is synthesized locally. British and American phonetic transcriptions are provided for reference; playback uses the voice selected in Settings.
 
 <h2 id="ai-setup">Connect your own AI service</h2>
 
-This connection powers **contextual explanations, passage translation and full-article translation**. Choose a provider in **Settings → AI service**; requests use your own provider credit. Reading, comments and prepared local speech need no API key. [Local Codex tasks](#codex-tasks) use a separate Codex login; writing with an external AI does not require these settings either.
+This connection powers **contextual explanations, passage and article translation, incremental sync and API revisions**. Select a provider in **Settings → AI service** to use your own credit. Reading, notes and prepared local speech need no API key. External AI chats and signed-in CLI tools work independently.
 
-### OpenRouter: connect in your browser
+### Choose your provider
+
+Already have an OpenAI, Anthropic or Google Gemini API key? Choose your service, enter the key and select the model. Save and test the connection. You can also use one of the options below.
+
+### Connect OpenRouter in your browser
 
 Click **Connect OpenRouter in browser**, sign in and authorize on the provider’s page, then return to MD Duck. The app tests the connection automatically. Alternatively, create a key on the [OpenRouter keys page](https://openrouter.ai/keys) and paste it into the app.
 
-### DeepSeek: paste an API key
+### Use a DeepSeek API key
 
 Create a key on the [DeepSeek platform](https://platform.deepseek.com/api_keys) and check that your account has API credit. Select DeepSeek in MD Duck, paste the key, click **Save settings**, then **Test connection**. The API URL and a default model are already filled in.
 
-### Another provider: enter a compatible endpoint
+### Enter a compatible endpoint
 
 Choose **Custom service (OpenAI compatible)** and paste your key. In **Advanced settings**, enter the API base URL and model name, then save the settings and test the connection separately. The endpoint must support OpenAI Chat Completions. Leave `/chat/completions` out of the base URL.
 
@@ -211,6 +221,7 @@ Your articles stay on your computer. MD Duck reads real folders and saves notes,
 | Reading and annotations | No article upload is required. Remote images in an article are loaded from their original URLs. |
 | Copying space instructions | Copies location details and file rules. You decide what to share and with which AI. |
 | Local Codex tasks | Your local Codex connects to its AI service and reads or changes files for the task. Processing of requests and file contents depends on your Codex configuration and service. |
+| Claude Code, Gemini CLI or API revisions | Submitting sends your instructions, relevant notes and article content to your chosen tool or service. Approval of a preview controls writing to your file. |
 | External AI revisions | The AI you choose processes pasted text, screenshots and files it can read. MD Duck does not send them on your behalf. |
 | Phonetic lookup | Uses the local word list first. If a word is missing, sends the word to Free Dictionary API. |
 | AI explanations and passage translation | Sends the selected text and necessary context to your chosen service. |
@@ -230,7 +241,7 @@ A Codex task started by MD Duck keeps its original working folder. Return to tha
 
 ### Why does an opened article still say Updated?
 
-Opening does not confirm a review. Select **View changes**, read the revision, then choose **Mark as viewed**. This does not also finalize the article or complete its comments.
+Opening does not confirm a review. Select the change count below the title, read the revision, then choose **Mark as viewed**. This does not also finalize the article or complete its comments.
 
 ### Why is there no Chinese translation in the reading view?
 
@@ -258,4 +269,4 @@ Check the folder’s write permissions and the original file’s location. Keep 
 
 ### Can I download it now? Which systems are supported?
 
-Free betas are provided for Apple Silicon Macs and Windows x64. See [Downloads and releases](/en/download/) for public files and their release status. Intel Mac, Windows ARM and Linux installers are not provided yet. Read the [Mac installation steps](#install) or [Windows installation steps](#install-windows) before your first install.
+Free installers are available for Apple Silicon Macs and Windows x64. See [Downloads and releases](/en/download/) for public files and their release status. Intel Mac, Windows ARM and Linux installers are not provided yet. Read the [Mac installation steps](#install) or [Windows installation steps](#install-windows) before your first install.

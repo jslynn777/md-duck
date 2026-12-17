@@ -7,6 +7,8 @@ import '../styles/release-history.css';
 interface Props { lang: Locale }
 const { lang } = Astro.props;
 const en = lang === 'en';
+const currentIndex = releaseHistory.findIndex(item => item.version === release.version);
+const milestones = currentIndex < 0 ? releaseHistory : releaseHistory.slice(0, currentIndex + Number(release.status === 'published'));
 const dateLabel = (date: string) => new Intl.DateTimeFormat(en ? 'en-GB' : 'zh-CN', {
   year: 'numeric', month: en ? 'short' : '2-digit', day: '2-digit', timeZone: 'Asia/Shanghai',
 }).format(new Date(`${date}T12:00:00+08:00`));
@@ -17,7 +19,7 @@ const dateLabel = (date: string) => new Intl.DateTimeFormat(en ? 'en-GB' : 'zh-C
     <p>{en ? 'From checking one article to keeping several projects in view. Here are the public releases along the way.' : '从认真读完一篇文章，到照顾好几个项目。把已经走过的几步，记在这里。'}</p>
   </header>
   <ol class="release-history-list">
-    {releaseHistory.map(item => {
+    {milestones.map(item => {
       const current = release.status === 'published' && release.version === item.version;
       return <li class:list={{ 'release-history-current': current }} data-history-version={item.version}>
         <div class="release-history-date"><time datetime={item.publishedAt}>{dateLabel(item.date)}</time><span class="release-history-tick" aria-hidden="true"></span></div>

@@ -12,20 +12,24 @@ This package contains public demonstration articles. Extract it to a location yo
 | `Series Guides` | 系列指南 | 按顺序编号的文章文件夹；第一篇包含英文、中文译文和自己的素材图。 |
 | `Bilingual Review` | 双语审阅 | 询价修改案例与丝带示例，原稿和译文成对存放，丝带配图放在 `assets/`。 |
 
-### beta.10：添加三个空间
+### 添加三个空间
 
 1. 解压 ZIP，保留上述三个文件夹及里面的结构。
-2. 点击阅读器右上角的空间入口，再点“添加文件夹”。
+2. 点击阅读器左上角的空间入口，再点“添加文件夹”。
 3. 分别添加 `Daily Drafts`、`Series Guides`、`Bilingual Review`，在“管理空间”里按上表重命名。
-4. 通过右上角列表切换。每个空间保留自己的阅读文章与位置；在“管理空间”中可以看到三个入口。
+4. 通过左上角列表切换。每个空间保留自己的阅读文章与位置；在“管理空间”中可以看到三个入口。
 
 请分别添加这三个子文件夹，不要同时把外层 `md-duck-spaces` 也添加为空间，避免目录重叠。空间名称只影响界面显示，不会重命名你的本地文件夹。
+
+### 在同一空间并排阅读
+
+在“双语审阅”打开 `01-clearer-product-inquiry/article.md`。按住 Mac 的 ⌘ 或 Windows 的 Ctrl，点击侧栏中 `02-size-and-quantity` 的文章。把两个窗口并排放好，看看询价稿有没有说清楚尺寸和数量。
 
 ### 跟着新版截图试
 
 打开 `Bilingual Review/01-clearer-product-inquiry/article.md`，先读一遍，让 MD Duck 建立比较起点。点「交给 AI」：可复制「其他 AI 的空间说明」到常用对话，或在已安装并登录 Codex CLI 后填写本地任务。两种方式都先核对当前文章，再补充要求，例如「把 Make the request useful 这一段写具体，同步中文，未知信息用占位符」。
 
-AI 不能直接访问文件时，由你把返回内容保存回原文件。有修改后，用「有改动」找到文章，点击「查看改动」，检查原文和译文后再「标为已查看」。需要完全按演示复制修改前后内容，可再下载官网的 `md-duck-workflow.zip`，按其中 README 使用 `snapshots/after/`。
+AI 不能直接访问文件时，由你把返回内容保存回原文件。有修改后，用「有改动」找到文章，点击标题下的改动数量，检查原文和译文后再「标为已查看」。需要完全按演示复制修改前后内容，可再下载官网的 `md-duck-workflow.zip`，按其中 README 使用 `snapshots/after/`。
 
 任务完成、标为已查看与发布是不同的步骤。确认满意后，才用自己的后台或获得授权的 AI 发布。本包不会连接后台。
 
@@ -51,20 +55,24 @@ AI 保存后回到 MD Duck 检查文章。是否接受内容、何时发布，�
 | `Series Guides` | Series guides | Numbered article folders; the first article includes an English original, a Chinese translation and its own image. |
 | `Bilingual Review` | Bilingual review | A product-inquiry revision case and a ribbon article, with paired translations and a local ribbon image in `assets/`. |
 
-### Beta.10: add three spaces
+### Add three spaces
 
 1. Extract the ZIP and keep the three folder structures intact.
-2. Open the space control at the top right of the reader and choose **Add folder**.
+2. Open the space control at the top left of the reader and choose **Add folder**.
 3. Add `Daily Drafts`, `Series Guides` and `Bilingual Review` separately. Use **Manage spaces** to give each a clear display name.
-4. Switch between them from the top-right list. Each space keeps its own article and reading position; **Manage spaces** shows all three entries.
+4. Switch between them from the top-left list. Each space keeps its own article and reading position; **Manage spaces** shows all three entries.
 
 Add the three child folders separately. Do not also add their outer `md-duck-spaces` folder: the roots would overlap. Renaming a space changes its display name, not its local folder name.
+
+### Read two articles in one space
+
+In Bilingual Review, open `01-clearer-product-inquiry/article.md`. Hold ⌘ on Mac or Ctrl on Windows and click the article in `02-size-and-quantity`. Arrange both windows side by side. Does the inquiry make the size and quantity clear?
 
 ### Follow the updated screenshots
 
 Open `Bilingual Review/01-clearer-product-inquiry/article.md` and read it first to establish a comparison baseline. Choose **Give to AI**: copy **Instructions for other AI** to your usual conversation, or prepare a local task after installing and signing in to Codex CLI. Check the current article, then ask for a concrete revision, for example: “Make the Make the request useful paragraph specific. Update Chinese too. Use placeholders for unknown facts.”
 
-If your AI cannot access files, save its returned content to the original files yourself. Filter changed articles and choose **View changes**. Check the original and translation, then **Mark as viewed**. For ready-made before-and-after files, download `md-duck-workflow.zip` from the website and follow its README for `snapshots/after/`.
+If your AI cannot access files, save its returned content to the original files yourself. Filter changed articles and click the change count below the title. Check the original and translation, then **Mark as viewed**. For ready-made before-and-after files, download `md-duck-workflow.zip` from the website and follow its README for `snapshots/after/`.
 
 Task completion, marking as viewed and publication are separate steps. After reviewing, publish using your own backend or an authorized AI. This package connects to no backend.
 

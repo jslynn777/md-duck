@@ -1,16 +1,16 @@
 WEBVTT
 
-00:00:00.000 --> 00:00:05.001
-Open the original first to establish a review baseline.
+00:00:00.000 --> 00:00:05.002
+When you first open an article, MD Duck remembers this version.
 
-00:00:05.001 --> 00:00:12.443
-Save back to the original files. MD Duck refreshes and flags the changes.
+00:00:05.002 --> 00:00:13.198
+Save both files. The sidebar flags the updated article.
 
-00:00:12.443 --> 00:00:19.982
-Choose View changes. Compare the source with the last confirmed version.
+00:00:13.198 --> 00:00:20.743
+Select “2 changes” below the title and compare the two sentences.
 
-00:00:19.982 --> 00:00:26.632
-Check the next change: review the translation as well.
+00:00:20.743 --> 00:00:27.385
+Use the down arrow to check that the translation gives the same time.
 
-00:00:26.632 --> 00:00:32.661
-After review, choose Mark as viewed. This does not approve publication.
+00:00:27.385 --> 00:00:33.500
+Choose Mark as viewed. The flag clears and your article stays on disk.
