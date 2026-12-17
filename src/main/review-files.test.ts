@@ -41,6 +41,20 @@ beforeEach(async () => {
 
 afterEach(async () => { vi.restoreAllMocks(); await rm(sandbox, { recursive: true, force: true }) })
 
+it('flushes the writable temporary file and keeps the existing journal if the flush fails', async () => {
+  const journal = join(root, '.review', 'revisions', 'article.pending.json')
+  await writeReviewFile(source, journal, 'previous', isAllowed)
+  const open = fs.open.bind(fs)
+  vi.spyOn(fs, 'open').mockImplementation(async (...args) => {
+    const handle = await open(...args)
+    if (args[1] === 'wx') vi.spyOn(handle, 'sync').mockRejectedValueOnce(new Error('FLUSH_FAILED'))
+    return handle
+  })
+  await expect(writeReviewFile(source, journal, 'replacement', isAllowed)).rejects.toThrow('FLUSH_FAILED')
+  expect(await readFile(journal, 'utf8')).toBe('previous')
+  expect(await readdir(join(root, '.review', 'revisions'))).toEqual(['article.pending.json'])
+})
+
 describe.each([true, false])('review file boundaries (native O_NOFOLLOW: %s)', (noFollow) => {
   beforeEach(() => { platform.noFollow = noFollow })
   it('reads and atomically replaces ordinary review files, leaving no temporary files', async () => {

@@ -211,8 +211,6 @@ export function createDocumentTransaction(options: DocumentTransactionOptions) {
       if (Buffer.byteLength(encoded) > MAX_JOURNAL) fail('ERR_DOCUMENT_TOO_LARGE')
       cancelled(signal)
       await writeReviewFile(sourcePath, journalPath(sourcePath), encoded, allowed)
-      const handle = await fs.open(journalPath(sourcePath), 'r')
-      try { await handle.sync() } finally { await handle.close() }
       try {
         for (const item of changed) {
           cancelled(signal)

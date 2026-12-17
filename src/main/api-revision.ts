@@ -257,8 +257,6 @@ export function createApiRevisionService(options: ApiRevisionOptions) {
       const journal: Journal = { version: 1, source: plan.preview.sourcePath, writes }
       const journalFile = journalPath(journal.source)
       await writeReviewFile(journal.source, journalFile, JSON.stringify(journal), allowed)
-      const journalHandle = await fs.open(journalFile, 'r')
-      try { await journalHandle.sync() } finally { await journalHandle.close() }
       try {
         for (const write of plan.writes) {
           cancelled(signal)

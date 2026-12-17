@@ -117,6 +117,9 @@ export async function writeReviewFile(sourcePath: string, targetPath: string, co
     created = true
     try {
       await handle.writeFile(content, 'utf8')
+      // Flush the exclusive, writable handle before publishing the file.
+      // Windows cannot flush a journal reopened read-only after the rename.
+      await handle.sync()
     } finally {
       await handle.close()
     }
