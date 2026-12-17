@@ -753,7 +753,7 @@
     "source": "https://github.com/jslynn777/md-duck",
     "kind": "reference",
     "referenceOnly": true,
-    "sha256": "a3cf131be94ec756ddbbbaa108e1ce485c1384cf84f0ba09ed82ad0b9db6fe05",
+    "sha256": "7e02cb50413e1baa724b31a26fbe979a19470e4523ad77af4463de38101308cb",
     "appliesTo": [],
     "comment": "MD Duck audit decisions and public upstream evidence; a generated review record, not upstream license text."
   },

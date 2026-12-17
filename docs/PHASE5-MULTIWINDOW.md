@@ -76,7 +76,7 @@ macOS 实现说明：当前 Electron 的 `hiddenInset` 会禁用自动 tabbing�
 - Mac arm64 DMG / ZIP 已生成，包内模块加载、代码签名、代码内容一致性及许可检查通过。应用包 SHA-256：`b0c3435925029cd3ba26d21cd177703c5d9275e34fa5cff33b43bf54e8880ea6`（`app.asar`）。
 - 最终包连续 3 次启动恢复通过；[多窗口运行报告](../verification/mac-native-tabs-upgrade-20261207/packaged-runtime/run-ApGQJQ/report.json)的 7 项流程通过。
 - 最终包 CUA：原生新建第三个标签、直接拖出文章为独立窗口且剩余两窗继续正确避让；再用 AppKit 注入的 `moveTabToNewWindow` 拆分，顶部空隙自动清除；文章仍在 `id:p9`。[原生验证记录](../verification/mac-native-tabs-upgrade-20261207/native-drag-verification.json)。
-- 本机已正常退出并完整备份旧应用、7 个空间的 1,412 个文件与 1,022 个配置文件；备份逐字节核验。已安装同一包，首次启动的系统钥匙串确认及启动后数据核对待完成。具体备份位置仅保存在本地 [backup-result.json](../verification/mac-native-tabs-upgrade-20261207/backup-result.json)。
+- 本机已正常退出并完整备份旧应用、7 个空间的 1,412 个文件与 1,022 个配置文件；备份逐字节核验。已安装同一包，12 月 17 日只读复核确认程序已启动，7 个空间目录及两个窗口保存的文章路径均有效，两个窗口各有偏好和阅读位置记录。未调用用户的 AI 服务。具体备份位置仅保存在本地 [backup-result.json](../verification/mac-native-tabs-upgrade-20261207/backup-result.json)。
 
 ### 尚未验收与已知边界
 

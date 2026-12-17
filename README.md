@@ -2,11 +2,13 @@
 
 本地 Markdown 双语审稿工作台：AI 写双语文章 → 人类逐段审稿、改稿、词级验收 → 定稿交给自己的发布工具。文件夹仍然是文章库，无需导入数据库。
 
-阅读与批注免费使用；AI 释义和翻译是可选功能，使用你自己的服务账户额度。[源码与反馈入口](https://github.com/jslynn777/md-duck) 已公开，Apple Silicon Mac 和 Windows x64 测试版的公开文件与平台要求以 [mdduck.com 下载页](https://mdduck.com/download/) 为准。
+阅读与批注免费使用；AI 释义和翻译是可选功能，使用你自己的服务账户额度。[源码与反馈入口](https://github.com/jslynn777/md-duck) 已公开，Apple Silicon Mac 和 Windows x64 版的公开文件与平台要求以 [mdduck.com 下载页](https://mdduck.com/download/) 为准。
 
-当前开发版本：**0.2.0**（本次源码升级，不代表官网安装包已发布）。[升级验收与人工体验清单](docs/V0.2-ACCEPTANCE.md)。安装和首次打开说明见 [INSTALLING.md](INSTALLING.md)，维护者构建说明见 [PACKAGING.md](PACKAGING.md)。具体公开文件与发布状态以官网下载页为准。Mac 使用本机 ad-hoc 签名，未做 Developer ID 签名或 Apple 公证；Windows 未进行发布者签名。
+**[MD Duck 0.2.0](https://github.com/jslynn777/md-duck/releases/tag/v0.2.0)** · [升级验收与人工体验清单](docs/V0.2-ACCEPTANCE.md)。安装和首次打开说明见 [INSTALLING.md](INSTALLING.md)，维护者构建说明见 [PACKAGING.md](PACKAGING.md)。具体公开文件与发布状态以官网下载页为准。Mac 使用本机 ad-hoc 签名，未做 Developer ID 签名或 Apple 公证；Windows 未进行发布者签名。
 
 本版将空间切换放在左侧栏顶部；侧栏收起时，左上角保留空间入口。全局共享界面语言、主题、字体、行宽与朗读偏好，每个空间独立保留当前文章、阅读位置、阅读模式、双语布局和排序。右侧共用可调宽的「批注 / AI / 单词」工作抽屉。
+
+按住 `⌘`（Mac）或 `Ctrl`（Windows）点击文章，在新窗口并排阅读。每个窗口独立保留文章、侧栏、阅读位置和浏览历史。同一篇文章的改动和已保存的批注会同步到其他打开它的窗口。详见[多窗口与快捷键](docs/PHASE5-MULTIWINDOW.md)。
 
 「交给 AI」支持 Codex CLI、Claude Code CLI、Gemini CLI 和内置 API 精准改稿。内置服务提供 OpenAI、Anthropic、Google Gemini、DeepSeek、OpenRouter 和自定义协议，各自独立加密配置。API 与 Claude/Gemini 的段落改稿先给出预览，确认后原子写回；Codex 保留自己的沙箱和逐次审批。也可继续复制空间说明给其他外部 AI。详见 [空间与 AI](docs/SPACE-AI.md)。
 

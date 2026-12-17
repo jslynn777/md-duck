@@ -1,6 +1,6 @@
-# MD Duck 0.2.0 本地开发版打包
+# MD Duck 0.2.0 打包与验证
 
-当前项目版本为 **0.2.0**，本轮用于 **macOS Apple Silicon（arm64）本机开发验证与升级**。Windows x64 构建目标继续保留，但本文不表示已经生成、安装验证或公开发布 0.2.0 Windows 包，也不表示官网已更新。Mac 配置保留 ad-hoc 签名，未使用 Developer ID 签名、未提交 Apple 公证，也未启用 hardened runtime；Windows 未进行发布者签名。产物名称不带 `local-test`，公开前应完成对应版本的许可材料、打包与安装检查。用户安装说明见 [INSTALLING.md](INSTALLING.md)。
+公开下载面向 **macOS Apple Silicon（arm64）** 和 **Windows x64**。Mac 配置保留 ad-hoc 签名，未使用 Developer ID 签名、未提交 Apple 公证，也未启用 hardened runtime；Windows 未进行发布者签名。产物名称不带 `local-test`，公开前应完成对应版本的许可材料、打包与安装检查。用户安装说明见 [INSTALLING.md](INSTALLING.md)。
 
 本文记录现有命令与验证范围，不代表 DMG 挂载、安装或其他尚未完成的检查已经通过。0.2.0 使用不带 beta 的合法版本号，并不自动代表签名、公证或公开发布已完成。命令均在项目根目录执行。
 
@@ -153,7 +153,7 @@ node scripts/build-phonemizer.mjs \
 
 `--verify` 在临时目录编译，核对引擎和英语数据的实际字节，不改写项目中已提交的资源。省略 `--verify` 才会在核对通过后更新生成文件。具体上游版本、构建修改和许可正文见 [引擎来源清单](src/main/kokoro-runtime-phonemizer/SOURCE.json)及[第三方发布核对](docs/THIRD-PARTY-RELEASE-AUDIT.md)。
 
-项目自有代码和文档采用 GPL-3.0-or-later，见 [LICENSE](LICENSE) 与 [NOTICE](NOTICE)。公开前应完成第三方授权、声明与对应源码核对，并针对最终产物验证安装、首次启动和数据恢复。本次本机升级不会修改官网下载文件或发布状态；公开分发需另行完成对应源码与安装包的交付检查。Developer ID 签名和公证为后续可选发行工作；本轮命令不自动上传安装包。
+项目自有代码和文档采用 GPL-3.0-or-later，见 [LICENSE](LICENSE) 与 [NOTICE](NOTICE)。公开前应完成第三方授权、声明与对应源码核对，并针对最终产物验证安装、首次启动和数据恢复。发布前需确认对应源码归档的版本和散列与发行清单相符。Developer ID 签名和公证为后续可选发行工作；本轮命令不自动上传安装包。
 
 历史的 [beta.1 安装报告](release/INSTALL-TEST-REPORT.md) 仅对应当时产物。beta.2 的结果保存在 `release-prep-20261005/`，beta.3 保存在 `release-prep-20261010/`，beta.4 保存在 `release-prep-20261010-windows/`。beta.6 的记录保存在 `release-prep-20261016-beta6/`。这些历史记录不能替代 0.2.0 本轮的实际文件、校验值、启动和安装报告。
 

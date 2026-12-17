@@ -295,7 +295,10 @@ async function traceSpaceMotion(client) {
 
 async function openSpaceOverview(client) {
   await client.click('.space-switch-trigger');
-  await client.poll("!!document.querySelector('.space-switch-menu')", 'space menu before opening management');
+  await client.poll("!!document.querySelector('.space-switch-menu[data-state=open]')", 'space menu before opening management');
+  // A portal can mount before the compositor presents its first animation frame.
+  // Don't replace the menu with the overview before the animation has started.
+  await client.poll("matchMedia('(prefers-reduced-motion: reduce)').matches || window.__spaceMotionEvents.some(e=>e.surface==='menu'&&e.type==='animationstart')", 'space menu animation starts');
   await client.click('.space-switch-actions button:last-child');
   await client.poll("!!document.querySelector('.spaces-overview[open]')", 'space overview opens');
 }
@@ -380,17 +383,21 @@ async function main() {
     await current.capture('01-legacy-space-restored');
     const header = await current.evaluate(`(() => {
       const box = selector => { const r=document.querySelector(selector).getBoundingClientRect();return {x:r.x,y:r.y,right:r.right,bottom:r.bottom,width:r.width,height:r.height}; };
-      return { heading:box('.topbar-heading'), actions:box('.topbar-actions'), switcher:box('.space-switch-trigger'), modes:box('.read-modes'), tools:box('.reader-tools'), viewport:innerWidth };
+      return { heading:box('.topbar'), actions:box('.topbar-actions'), switcher:box('.sidebar-space-heading .space-switch-trigger'), modes:box('.read-modes'), tools:box('.reader-tools'), viewport:innerWidth };
     })()`);
-    assert(header.heading.bottom <= header.actions.y + 1, 'Identity and reading tools must occupy separate rows');
-    assert(header.switcher.right > header.viewport - 45 && header.switcher.bottom <= header.heading.bottom + 1, 'Space switcher must be at upper right');
-    assert(header.modes.y >= header.actions.y && header.tools.right <= header.viewport, 'Reading controls must fit the second row');
+    assert.equal(header.heading.height, 52, 'The reader has a single 52px toolbar');
+    assert(header.switcher.x >= 0 && header.switcher.right <= header.heading.x, 'Space switcher belongs to the left sidebar');
+    for (const control of [header.switcher, header.actions, header.modes, header.tools]) {
+      assert(control.width > 0 && control.height > 0 && control.y >= header.heading.y - 1 &&
+        control.bottom <= header.heading.bottom + 1 && control.right <= header.viewport + 1, 'Space and reader controls fit the top row');
+    }
+    assert(header.modes.right <= header.tools.x, 'Reading modes and tools must not overlap');
     const idleTask = await current.evaluate(`window.api.getCodexTask(${quoted(spaceA.id)})`);
     assert.equal(idleTask.spaceId, spaceA.id); assert.equal(idleTask.task, null); assert.equal(idleTask.availability.state, 'unknown');
     const cover = (await current.evaluate('window.api.listSpaces()')).find(item => item.id === spaceA.id).previewImages;
     assert(cover.length > 0 && cover.every(url => new URL(url).searchParams.get('path') === imageA), 'Space previews include only allowed local images');
     report.header = header;
-    report.checks.push('Two-row toolbar separates article/space from reading tools; scoped local covers load and reading a task status never starts Codex');
+    report.checks.push('Space switcher and reader controls fit a single 52px row; scoped local covers load and reading task status never starts Codex');
 
 
     await scrollTo(current, 'id:p-12', a1);
@@ -425,13 +432,14 @@ async function main() {
     assert(report.switchMotion.animations.some(animation=>animation.duration>=250&&animation.finished&&!animation.canceled), `A fast local space switch must still complete a perceptible reader transition: ${JSON.stringify(report.switchMotion)}`);
     assert.equal(await current.evaluate("!!document.querySelector('.space-opening, .space-enter')"), false, 'Reader transition must release its overlay and animation state after completion');
     let selected = await current.state();
-    assert.equal(selected.prefs.fontSize, 21); assert.equal(selected.prefs.mode, 'bilingual'); assert.equal(selected.openPath, a1);
+    assert.equal(selected.prefs.fontSize, 23); assert.equal(selected.prefs.mode, 'bilingual'); assert.equal(selected.openPath, a1);
+    assert.equal(selected.prefs.librarySort, 'name-asc');
     await eventually(async () => (await visibleAnchor(current)) === 'id:p-12', 'Alpha reading anchor restored after UI switch');
     await switchViaUI(current, spaceB.name, spaceB.id);
     selected = await current.state();
     assert.equal(selected.prefs.fontSize, 23); assert.equal(selected.prefs.mode, 'source'); assert.equal(selected.prefs.librarySort, 'title');
     await eventually(async () => (await visibleAnchor(current)) === 'id:p-18', 'Beta reading anchor restored after UI switch');
-    report.checks.push('Real upper-right menu controls switch spaces and restore each article, scroll anchor, font, reading mode, sort and annotation independently');
+    report.checks.push('Sidebar menu switches spaces with shared font size and independent articles, scroll anchors, reading modes, sorting and annotations');
 
     await current.reload();
     await eventually(async () => (await visibleAnchor(current)) === 'id:p-18', 'same article reload preserves Beta anchor');
@@ -485,10 +493,17 @@ async function main() {
     otherClient = await application.client((await application.targets()).find(target => target.id !== firstTarget));
     await otherClient.poll(`window.api.getState().then(s=>s.activeSpaceId===${quoted(spaceA.id)})`, 'new window bound to Alpha');
     assert.equal((await current.state()).activeSpaceId, spaceB.id);
+    await current.evaluate(`window.api.switchSpace(${quoted(spaceA.id)})`);
+    assert.equal((await application.targets()).length, 2, 'Ordinary switching must reuse a space window');
+    assert.equal((await current.state()).activeSpaceId, spaceB.id);
     await current.evaluate(`window.api.openSpaceWindow(${quoted(spaceA.id)})`);
-    assert.equal((await application.targets()).length, 2, 'Opening an existing space must focus rather than duplicate its window');
+    await eventually(async () => (await application.targets()).length === 3, 'explicit second window for Alpha');
+    const extra = await application.client((await application.targets()).find(target => target.id !== firstTarget && target.id !== otherClient.targetId));
+    await extra.poll(`window.api.getState().then(s=>s.activeSpaceId===${quoted(spaceA.id)})`, 'second Alpha window binds the same space');
+    await extra.close();
+    assert.equal((await application.targets()).length, 2);
     await otherClient.capture('03-independent-alpha-window');
-    report.checks.push('Two real windows bind to different spaces; requesting an already open space does not create a duplicate window');
+    report.checks.push('Ordinary switches reuse an existing window; explicit new-window requests add an independent view of the same space');
 
     await otherClient.poll("!!document.querySelector('img[alt=\"Alpha allowed image\"]')&&!!document.querySelector('img[alt=\"Beta private image\"]')", 'local and foreign image references render in Alpha');
     const imageChecks = await otherClient.evaluate(`(()=>{
@@ -511,14 +526,17 @@ async function main() {
     report.checks.push('Alpha local images return 200, its relative reference to registered Beta is denied with 403, unscoped URLs are denied and Beta still reads its own image');
 
     await secondInstance(spaceA.id, path.join('02-第二篇', 'article.md'));
-    await otherClient.poll(`window.api.getState().then(s=>s.activeSpaceId===${quoted(spaceA.id)}&&s.openPath===${quoted(a2)})`, 'CLI selects Alpha second article');
-    await otherClient.poll("document.querySelector('.topbar')?.textContent.includes('Alpha second article')", 'CLI target is visibly rendered');
+    await eventually(async () => (await application.targets()).length === 3, 'independent window for CLI article');
+    const targeted = await application.client((await application.targets()).find(target => target.id !== firstTarget && target.id !== otherClient.targetId));
+    await targeted.poll(`window.api.getState().then(s=>s.activeSpaceId===${quoted(spaceA.id)}&&s.openPath===${quoted(a2)}&&!s.prefs.sidebar)`, 'CLI opens Alpha second article with sidebar collapsed');
+    await targeted.poll("document.querySelector('.topbar.sidebar-collapsed')?.textContent.includes('Alpha second article')", 'CLI target is visibly rendered');
+    assert.equal((await otherClient.state()).openPath, a1);
     assert.equal((await current.state()).openPath, b1); assert.equal((await current.state()).activeSpaceId, spaceB.id);
-    assert.equal((await application.targets()).length, 2);
-    await otherClient.capture('04-cli-targeted-article');
-    report.checks.push('A second process with the same isolated profile hands explicit CLI targeting to the correct existing window and leaves Beta unchanged');
+    await targeted.capture('04-cli-targeted-article');
+    report.checks.push('CLI targeting opens the requested Alpha article without replacing either existing reader');
 
     await otherClient.close(); otherClient = null;
+    await targeted.close();
     await current.evaluate(`window.api.removeSpace(${quoted(spaceA.id)})`);
     assert(!(await current.evaluate('window.api.listSpaces()')).some(item => item.id === spaceA.id));
     assert((await fs.stat(noteFileA)).isFile());
@@ -526,9 +544,10 @@ async function main() {
     await current.evaluate(`window.api.openPath(${quoted(rootA)})`); await current.reload();
     const readded = await current.state();
     assert.equal(readded.activeSpaceId, spaceA.id); assert.equal(readded.openPath, a2);
-    assert.equal(readded.scroll[a1], 'id:p-12'); assert.equal(readded.prefs.fontSize, 21);
+    assert.equal(readded.scroll[a1], 'id:p-12'); assert.equal(readded.prefs.fontSize, 23);
     assert.deepEqual((await current.evaluate(`window.api.getNotes(${quoted(a1)})`)).notes, [noteA]);
     await current.poll("document.querySelector('.topbar')?.textContent.includes('Alpha second article')", 're-added space restores its visible article');
+    if (!readded.prefs.sidebar) await current.click('.topbar-actions > button:first-child');
     await current.poll("[...document.querySelectorAll('.library-article-open')].some(button=>button.querySelector('.library-article-title')?.textContent==='Alpha first article')", 're-added space article list is rendered');
     report.checks.push('Removing and re-adding a folder restores its original ID, previous document, reading settings, anchor and notes');
 
@@ -540,7 +559,9 @@ async function main() {
     await current.close(); current = null;
     await eventually(async () => {
       const saved = JSON.parse(await fs.readFile(path.join(profile, 'spaces', spaceB.id, 'settings.json'), 'utf8'));
-      return saved.openPath === b1 && saved.scroll[b1] === 'id:p-18' && saved.prefs.fontSize === 23;
+      const shared = JSON.parse(await fs.readFile(path.join(profile, 'application-preferences.json'), 'utf8'));
+      return saved.openPath === b1 && saved.scroll[b1] === 'id:p-18' && saved.prefs.mode === 'source'
+        && !Object.hasOwn(saved.prefs, 'fontSize') && shared.preferences.fontSize === 23;
     }, 'closing the window flushes its reading state');
     await application.stop(); application = null;
 
@@ -551,7 +572,7 @@ async function main() {
     await eventually(async () => (await visibleAnchor(current)) === 'id:p-18', 'rendered Beta anchor survives process restart');
     assert.deepEqual((await current.evaluate(`window.api.getNotes(${quoted(b1)})`)).notes, [noteB]);
     await switchViaUI(current, spaceA.name, spaceA.id);
-    assert.equal((await current.state()).openPath, a1); assert.equal((await current.state()).prefs.fontSize, 21);
+    assert.equal((await current.state()).openPath, a1); assert.equal((await current.state()).prefs.fontSize, 23);
     assert.deepEqual((await current.evaluate(`window.api.getNotes(${quoted(a1)})`)).notes, [noteA]);
     await current.capture('05-restart-restores-spaces');
     report.checks.push('Closing windows flushes settings; a fresh process restores the active space and both spaces retain their article, anchor, preferences and annotations');

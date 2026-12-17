@@ -124,6 +124,21 @@ async function connect() {
   } catch (error) { await stop(); throw error; }
 }
 
+// The comparison is modal in 0.2.0. Exercise its real status chip and close
+// controls, so a hidden acknowledgement action cannot pass this check.
+const changeChip = '.article-status-chip[title="与上次确认的版本对比"]';
+async function openReview(client, expectedCount) {
+  await client.poll(`document.querySelector('${changeChip}')?.textContent.trim() === '${expectedCount} 处改动'`, 'current rendered revision');
+  await client.click(changeChip);
+  await client.poll("!!document.querySelector('.change-review-dialog[open] .change-acknowledge:enabled')", 'review is visible and can be confirmed');
+  await client.poll(`document.querySelector('.change-comparison-nav span')?.textContent === '1 / ${expectedCount}'`, 'comparison count matches status chip');
+}
+
+async function closeReview(client) {
+  await client.click('.change-review-dialog[open] .article-status-dialog-header button');
+  await client.poll("!document.querySelector('.change-review-dialog')", 'review dialog closes without acknowledging');
+}
+
 async function main() {
   await fs.mkdir(evidenceRoot, { recursive: true });
   run = await fs.mkdtemp(path.join(evidenceRoot, 'run-'));
@@ -158,23 +173,24 @@ async function main() {
     await fs.writeFile(source, revised); await fs.writeFile(zh, revisedZh);
     await fs.writeFile(other, '# Another packaged article\n\nThe updated second article.\n');
     await client.poll("document.querySelectorAll('.library-article-changed').length === 2", 'two pending articles');
-    await client.poll("document.querySelector('.change-acknowledge') && !document.querySelector('.change-acknowledge').disabled", 'current rendered revision');
     await client.click('.library-change-filter');
     await client.poll("document.querySelectorAll('.library-article-open').length === 2", 'changed-only filter excludes unchanged article');
     report.checks.push('Source/translation changes appear in sidebar and changed-only filter excludes unchanged article');
-    await client.click('.change-view');
-    await client.poll("document.querySelector('.change-comparison-nav')?.textContent.includes('/ 6')", 'six source/translation changes');
+    await openReview(client, 6);
     await client.capture('01-packaged-changes');
+    await closeReview(client);
     await client.evaluate("[...document.querySelectorAll('.library-article-open')].find(b=>b.querySelector('.library-article-title')?.textContent==='Another packaged article').click()");
-    await client.poll("document.querySelector('.topbar')?.textContent.includes('Another packaged article') && document.querySelector('.change-acknowledge') && !document.querySelector('.change-acknowledge').disabled", 'open second article');
+    await client.poll("document.querySelector('.topbar')?.textContent.includes('Another packaged article')", 'open second article');
     assert.equal(await client.evaluate("document.querySelectorAll('.library-article-changed').length"), 2);
-    await client.click('.change-view');
+    await openReview(client, 1);
     await client.poll("document.querySelector('.change-before')?.textContent.includes('original second article')", 'original comparison text');
     await client.click('.change-acknowledge');
-    await client.poll("document.querySelectorAll('.library-article-changed').length === 1", 'only second article acknowledged');
+    await client.poll("!document.querySelector('.change-review-dialog') && document.querySelectorAll('.library-article-changed').length === 1", 'only second article acknowledged');
     report.checks.push('Opening retains marker; explicit confirmation clears only the chosen article');
     await client.evaluate("[...document.querySelectorAll('.library-article-open')].find(b=>b.querySelector('.library-article-title')?.textContent==='Packaged article review').click()");
-    await client.poll("document.querySelector('.topbar')?.textContent.includes('Packaged article review') && document.querySelector('.change-acknowledge') && !document.querySelector('.change-acknowledge').disabled", 'first article restored');
+    await client.poll("document.querySelector('.topbar')?.textContent.includes('Packaged article review')", 'first article restored');
+    await openReview(client, 6);
+    await closeReview(client);
     await wait(700); await client.stop(); client = null;
     const offline = revised + '\n<!-- block:offline -->\nThis paragraph was saved while the application was closed.\n';
     await fs.writeFile(source, offline);
@@ -184,11 +200,11 @@ async function main() {
     const sourceJson = JSON.stringify(source);
     const state = await client.evaluate(`window.api.getState().then(s=>{const e=s.library.find(e=>e.path===${sourceJson});return window.api.getDocumentChanges(e.path,e.id)})`);
     assert.equal(state.baseline.sourceText, original); assert.equal(state.current.sourceText, offline);
-    await client.click('.change-view'); await client.capture('02-packaged-restart');
+    await openReview(client, 7); await client.capture('02-packaged-restart');
     report.checks.push('Relaunch retains pending status and original comparison baseline, including offline changes');
     await client.poll("!document.querySelector('.change-acknowledge').disabled", 'latest revision confirmable');
     await client.click('.change-acknowledge');
-    await client.poll("!document.querySelector('[data-change-review]') && document.querySelectorAll('.library-article-changed').length === 0", 'latest confirmed');
+    await client.poll(`!document.querySelector('.change-review-dialog, ${changeChip}') && document.querySelectorAll('.library-article-changed').length === 0`, 'latest confirmed');
     assert.equal(await fs.readFile(source, 'utf8'), offline);
     assert.equal(await fs.readFile(zh, 'utf8'), revisedZh);
     const settings = JSON.parse(await fs.readFile(path.join(profile, 'settings.json'), 'utf8'));
