@@ -482,6 +482,10 @@ async function main() {
     report.checks.push('Paragraph toolbar opens a real inline editor and atomically saves one paragraph; original block marker, unrelated text, translation and annotations survive');
 
     await client.evaluate("window.api.setPrefs({mode:'bilingual',bilingualLayout:'parallel'})"); await client.reload();
+    // A small runner desktop may legitimately stack the parallel layout.
+    // Exercise the wide case here and the narrow layouts in verifyWorkbench.
+    await viewport(client, 1440);
+    await client.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: 10, y: 20, buttons: 0 });
     for (const layout of ['parallel', 'interleaved', 'reveal']) {
       await client.click('.reading-options > button');
       const label = { parallel: 'Side by side', interleaved: 'Interleaved', reveal: 'Reveal' }[layout];
@@ -492,8 +496,12 @@ async function main() {
         const boxes = await client.evaluate(`(() => {const row=document.querySelector('.pairs .pair');const left=row.querySelector('[data-lang=source]').getBoundingClientRect(),right=row.querySelector('[data-lang=zh]').getBoundingClientRect();return{left:{x:left.x,y:left.y,right:left.right,bottom:left.bottom},right:{x:right.x,y:right.y}}})()`);
         assert(layout === 'parallel' ? boxes.right.x >= boxes.left.right - 2 : boxes.right.y >= boxes.left.bottom - 2, `${layout} must place languages in the expected direction`);
       } else {
-        assert.equal(await client.evaluate("document.querySelectorAll('.pair-translation[open]').length"), 0, 'Reveal starts folded');
-        await client.evaluate('document.activeElement?.blur()'); await key(client, 't', 'KeyT', 1, 84);
+        // A pointer left over a translation by the preceding selection opens
+        // it by design. Check the default state away from any hover or focus.
+        await client.evaluate('document.activeElement?.blur()');
+        await client.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: 12, y: 24, buttons: 0 });
+        await client.poll("document.querySelectorAll('.pair-translation').length>0 && !document.querySelector('.pair-translation[open]')", 'Reveal starts folded when no passage is hovered or focused');
+        await key(client, 't', 'KeyT', 1, 84);
         await client.poll("[...document.querySelectorAll('.pair-translation')].every(item=>item.open)", 'Alt+T reveals all translations');
       }
       await client.capture(`07-layout-${layout}`);
@@ -545,7 +553,7 @@ async function main() {
     if (application) await application.stop();
     report.finishedAt = new Date().toISOString();
     await fs.writeFile(path.join(run, 'report.json'), JSON.stringify(report, null, 2));
-    await fs.rm(temporary, { recursive: true, force: true });
+    await fs.rm(temporary, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
     console.log(`Runtime evidence: ${path.join(run, 'report.json')}`);
   }
 }
