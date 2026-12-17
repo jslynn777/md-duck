@@ -199,6 +199,9 @@ describe('API revision file and transaction safety', () => {
   it('rolls back the first file when the second rename fails, preserving review data and permissions', async () => {
     const { sourcePath, targetPath } = await files()
     await fs.chmod(sourcePath, 0o640)
+    // Windows exposes the read-only attribute, not POSIX owner/group bits.
+    const originalMode = (await fs.stat(sourcePath)).mode & 0o777
+    if (process.platform !== 'win32') expect(originalMode).toBe(0o640)
     await fs.mkdir(join(root, '.review'))
     await fs.writeFile(join(root, '.review', 'notes.json'), '{"private":"untouched"}')
     const service = createApiRevisionService({ root, request })
@@ -211,7 +214,7 @@ describe('API revision file and transaction safety', () => {
     await expect(service.apply(preview.id)).rejects.toThrow('DISK_FAILURE')
     expect(await fs.readFile(sourcePath, 'utf8')).toBe(sourceText)
     expect(await fs.readFile(targetPath, 'utf8')).toBe(targetText)
-    expect((await fs.stat(sourcePath)).mode & 0o777).toBe(0o640)
+    expect((await fs.stat(sourcePath)).mode & 0o777).toBe(originalMode)
     expect(await fs.readFile(join(root, '.review', 'notes.json'), 'utf8')).toBe('{"private":"untouched"}')
   })
 
